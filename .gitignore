@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.bak*
+*.db
+*.db-wal
+*.db-shm
+*.log
+config.json
+ai.json
+.DS_Store

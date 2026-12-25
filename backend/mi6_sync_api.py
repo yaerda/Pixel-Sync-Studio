@@ -1,0 +1,644 @@
+import json
+import mimetypes
+import os
+import shutil
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, '/opt/mi6-photo-sync')
+import mi6_common as common
+import mi6_ai_analyzer as ai_mod
+
+
+def _read_live():
+    try:
+        with open(common.LIVE_PATH, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _read_timer_info():
+    active = False
+    try:
+        out = subprocess.check_output(
+            ['systemctl', 'is-active', 'mi6-photo-sync.service'],
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        ).decode('utf-8', 'ignore').strip()
+        active = (out in ('active', 'activating'))
+    except Exception:
+        active = False
+
+    next_str = ''
+    last_str = ''
+    try:
+        out = subprocess.check_output(
+            ['systemctl', 'show', 'mi6-photo-sync.timer', '-p', 'NextElapseUSecRealtime', '-p', 'LastTriggerUSec', '--value'],
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        ).decode('utf-8', 'ignore').splitlines()
+        if len(out) >= 1:
+            next_str = out[0].strip()
+        if len(out) >= 2:
+            last_str = out[1].strip()
+    except Exception:
+        pass
+
+    def _to_ts(s):
+        if not s or s == 'n/a':
+            return None
+        try:
+            r = subprocess.check_output(['date', '-d', s, '+%s'], stderr=subprocess.DEVNULL, timeout=2).decode().strip()
+            return int(r)
+        except Exception:
+            return None
+
+    return {
+        'service_active': active,
+        'next_run_ts': _to_ts(next_str),
+        'last_trigger_ts': _to_ts(last_str),
+    }
+
+
+def _read_logs(log_path, limit=80):
+    if not log_path or not os.path.exists(log_path):
+        return []
+    try:
+        with open(log_path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            chunk = min(size, 65536)
+            f.seek(size - chunk)
+            text = f.read().decode('utf-8', 'ignore')
+        lines = [ln for ln in text.splitlines() if ln.strip()]
+        return lines[-limit:]
+    except Exception:
+        return []
+
+
+def get_status():
+    cfg = common.load_config()
+    live = _read_live()
+    timer = _read_timer_info()
+    watch_dirs = cfg.get('watch_dirs', ['Pocket4P', 'iOS', 'Action', 'Drone'])
+
+    summary = {
+        'cleaned': {'count': 0, 'bytes': 0},
+        'pushed': {'count': 0, 'bytes': 0},
+        'approved_pending': {'count': 0, 'bytes': 0},
+        'raw': {'count': 0, 'bytes': 0},
+        'junk': {'count': 0, 'bytes': 0},
+        'trash': {'count': 0, 'bytes': 0},
+        'ios_cleanup_pending': 0,
+    }
+    by_dir = {
+        d: {'name': d, 'raw': 0, 'raw_bytes': 0, 'approved': 0, 'pushed': 0, 'cleaned': 0}
+        for d in watch_dirs
+    }
+
+    db_path = cfg.get('state_db', '')
+    if db_path and os.path.exists(db_path):
+        conn = common.open_db(db_path, readonly=True)
+        try:
+            rows = conn.execute(
+                """
+                SELECT source_dir, review_status, sync_status, COUNT(*), COALESCE(SUM(size), 0)
+                FROM media_items
+                GROUP BY source_dir, review_status, sync_status
+                """
+            ).fetchall()
+            for sdir, rstat, sstat, cnt, total_b in rows:
+                d = by_dir.setdefault(sdir, {'name': sdir, 'raw': 0, 'raw_bytes': 0, 'approved': 0, 'pushed': 0, 'cleaned': 0})
+                if sstat == 'cleaned':
+                    summary['cleaned']['count'] += cnt
+                    summary['cleaned']['bytes'] += total_b
+                    d['cleaned'] += cnt
+                elif sstat == 'pushed':
+                    summary['pushed']['count'] += cnt
+                    summary['pushed']['bytes'] += total_b
+                    d['pushed'] += cnt
+                elif rstat == 'approved':
+                    summary['approved_pending']['count'] += cnt
+                    summary['approved_pending']['bytes'] += total_b
+                    d['approved'] += cnt
+                elif rstat == 'raw':
+                    summary['raw']['count'] += cnt
+                    summary['raw']['bytes'] += total_b
+                    d['raw'] += cnt
+                    d['raw_bytes'] += total_b
+
+            for k, v in conn.execute('SELECT key, value FROM meta').fetchall():
+                if k == 'junk_total_count':
+                    summary['junk']['count'] = int(v or 0)
+                elif k == 'junk_total_bytes':
+                    summary['junk']['bytes'] = int(v or 0)
+
+            row = conn.execute('SELECT COUNT(*) FROM ios_delete_queue WHERE cleared_at IS NULL').fetchone()
+            summary['ios_cleanup_pending'] = row[0] if row else 0
+            try:
+                trow = conn.execute('SELECT COUNT(*), COALESCE(SUM(size), 0) FROM trash_items').fetchone()
+                if trow:
+                    summary['trash']['count'] = int(trow[0] or 0)
+                    summary['trash']['bytes'] = int(trow[1] or 0)
+            except sqlite3.OperationalError:
+                pass
+        finally:
+            conn.close()
+
+    running = bool(timer['service_active'] or live.get('running'))
+    return {
+        'now_ts': int(time.time()),
+        'running': running,
+        'phase': live.get('phase', 'idle') if running else 'idle',
+        'live': live,
+        'timer': timer,
+        'summary': summary,
+        'dirs': [by_dir[d] for d in watch_dirs if d in by_dir],
+        'ai': get_ai_status(),
+        'logs': _read_logs(cfg.get('log_file', ''), limit=80),
+    }
+
+
+
+def _read_ai_live():
+    try:
+        with open(ai_mod.AI_LIVE_PATH, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def get_ai_status(conn=None):
+    acfg = ai_mod.load_ai_config()
+    configured = ai_mod.is_ai_configured(acfg)
+    live = _read_ai_live()
+    running = bool(live.get('running'))
+    # Guard against stale running flag if process crashed (> 15 min without update)
+    if running and (int(time.time()) - int(live.get('updated_at') or 0)) > 900:
+        running = False
+    counts = {'keep': 0, 'reject': 0, 'unanalyzed': 0}
+    unanalyzed_by_dir = {}
+    own_conn = False
+    if conn is None:
+        cfg = common.load_config()
+        db_path = cfg.get('state_db', '')
+        if db_path and os.path.exists(db_path):
+            conn = common.open_db(db_path, readonly=True)
+            own_conn = True
+    if conn is not None:
+        try:
+            for verdict, cnt in conn.execute(
+                "SELECT COALESCE(ai_verdict, ''), COUNT(*) FROM media_items WHERE review_status = 'raw' GROUP BY COALESCE(ai_verdict, '')"
+            ).fetchall():
+                if verdict == 'keep':
+                    counts['keep'] = cnt
+                elif verdict == 'reject':
+                    counts['reject'] = cnt
+                else:
+                    counts['unanalyzed'] = cnt
+            for sdir, cnt in conn.execute(
+                "SELECT source_dir, COUNT(*) FROM media_items WHERE review_status = 'raw' AND ai_verdict IS NULL GROUP BY source_dir"
+            ).fetchall():
+                unanalyzed_by_dir[sdir] = cnt
+            unanalyzed_by_dir['ALL'] = counts['unanalyzed']
+        finally:
+            if own_conn:
+                conn.close()
+    return {
+        'configured': configured,
+        'deployment': acfg.get('deployment', '') if acfg else '',
+        'running': running,
+        'done': int(live.get('done') or 0),
+        'total': int(live.get('total') or 0),
+        'keep': int(live.get('keep') or 0),
+        'reject': int(live.get('reject') or 0),
+        'errors': int(live.get('errors') or 0),
+        'last_error': live.get('last_error', ''),
+        'counts': counts,
+        'unanalyzed_by_dir': unanalyzed_by_dir,
+    }
+
+
+def trigger_ai_analyze(source_dir: str = 'ALL', limit: int = 0, paths: list[str] | None = None) -> dict:
+    acfg = ai_mod.load_ai_config()
+    if not ai_mod.is_ai_configured(acfg):
+        return {
+            'ok': False,
+            'error': '请先在 /etc/mi6-photo-sync/ai.json 中填写 Azure OpenAI 的 endpoint 和 api_key',
+        }
+    st = get_ai_status()
+    if st['running']:
+        return {'ok': False, 'error': 'AI 分析正在运行中'}
+    cmd = ['/usr/bin/python3', '/opt/mi6-photo-sync/mi6_ai_analyzer.py']
+    if paths and isinstance(paths, list):
+        clean_paths = [str(x) for x in paths if isinstance(x, str) and x.strip()]
+        if not clean_paths:
+            return {'ok': False, 'error': '未勾选任何有效文件'}
+        pfile = f"/var/lib/pixel-sync-studio/ai_paths_{int(time.time() * 1000)}.json"
+        with open(pfile, 'w', encoding='utf-8') as f:
+            json.dump(clean_paths, f, ensure_ascii=False)
+        cmd += ['--paths-file', pfile]
+        meta = {'ok': True, 'mode': 'selected', 'count': len(clean_paths)}
+    else:
+        lim = max(0, int(limit or 0))
+        sdir = source_dir if source_dir in ('ALL', 'Pocket4P', 'iOS', 'Action', 'Drone') else 'ALL'
+        cmd += ['--dir', sdir, '--limit', str(lim)]
+        meta = {'ok': True, 'mode': 'dir', 'dir': sdir, 'limit': lim}
+    try:
+        subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return meta
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+def trigger_sync():
+    try:
+        r = subprocess.run(
+            ['sudo', '-n', '/usr/bin/systemctl', 'start', '--no-block', 'mi6-photo-sync.service'],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if r.returncode == 0:
+            return {'ok': True}
+        return {'ok': False, 'error': (r.stderr or r.stdout).strip() or 'trigger failed'}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+def list_items(source_dir: str = 'ALL', filt: str = 'raw', page: int = 1, limit: int = 48):
+    cfg = common.load_config()
+    page = max(1, page)
+    limit = max(1, min(120, limit))
+    offset = (page - 1) * limit
+
+    if filt == 'trash':
+        now_ts = int(time.time())
+        # Opportunistically purge expired trash items
+        try:
+            ro_chk = common.open_db(cfg['state_db'], readonly=True)
+            try:
+                has_exp = ro_chk.execute('SELECT 1 FROM trash_items WHERE expire_at <= ? LIMIT 1', (now_ts,)).fetchone()
+            finally:
+                ro_chk.close()
+            if has_exp:
+                rw_conn = common.open_db(cfg['state_db'])
+                try:
+                    common.purge_expired_trash(rw_conn, cfg)
+                finally:
+                    rw_conn.close()
+        except sqlite3.OperationalError:
+            pass
+
+        where = []
+        params = []
+        if source_dir and source_dir != 'ALL':
+            where.append('source_dir = ?')
+            params.append(source_dir)
+        where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
+        conn = common.open_db(cfg['state_db'], readonly=True)
+        try:
+            total = conn.execute(f'SELECT COUNT(*) FROM trash_items {where_sql}', params).fetchone()[0]
+            rows = conn.execute(
+                f"""
+                SELECT rel_path, source_dir, media_type, size, mtime_ns,
+                       prev_review_status, ai_verdict, ai_score, ai_reason, sync_status,
+                       deleted_at, expire_at
+                FROM trash_items
+                {where_sql}
+                ORDER BY deleted_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                params + [limit, offset],
+            ).fetchall()
+        except sqlite3.OperationalError:
+            total, rows = 0, []
+        finally:
+            conn.close()
+
+        items = []
+        for rel, sdir, mtype, sz, mt, _prev, aiv, ais, air, sstat, del_at, exp_at in rows:
+            items.append({
+                'rel_path': rel,
+                'name': os.path.basename(rel),
+                'source_dir': sdir,
+                'media_type': mtype,
+                'size': sz,
+                'mtime': int(mt // 1_000_000_000),
+                'review_status': 'trashed',
+                'ai_verdict': aiv,
+                'ai_score': ais,
+                'ai_reason': air,
+                'sync_status': sstat,
+                'deleted_at': del_at,
+                'expire_at': exp_at,
+            })
+        return {'total': total, 'page': page, 'limit': limit, 'items': items}
+
+    where = []
+    params = []
+    if source_dir and source_dir != 'ALL':
+        where.append('source_dir = ?')
+        params.append(source_dir)
+
+    if filt == 'raw':
+        where.append("review_status = 'raw'")
+    elif filt == 'ai_keep':
+        where.append("review_status = 'raw' AND ai_verdict = 'keep'")
+    elif filt == 'ai_reject':
+        where.append("review_status = 'raw' AND ai_verdict = 'reject'")
+    elif filt == 'approved':
+        where.append("review_status = 'approved' AND sync_status = 'none'")
+    elif filt == 'synced':
+        where.append("sync_status IN ('pushed', 'cleaned')")
+
+    where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
+    conn = common.open_db(cfg['state_db'], readonly=True)
+    try:
+        total = conn.execute(f'SELECT COUNT(*) FROM media_items {where_sql}', params).fetchone()[0]
+        rows = conn.execute(
+            f"""
+            SELECT rel_path, source_dir, media_type, size, mtime_ns,
+                   review_status, ai_verdict, ai_score, ai_reason, sync_status
+            FROM media_items
+            {where_sql}
+            ORDER BY mtime_ns DESC
+            LIMIT ? OFFSET ?
+            """,
+            params + [limit, offset],
+        ).fetchall()
+    finally:
+        conn.close()
+
+    items = []
+    for rel, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat in rows:
+        items.append({
+            'rel_path': rel,
+            'name': os.path.basename(rel),
+            'source_dir': sdir,
+            'media_type': mtype,
+            'size': sz,
+            'mtime': int(mt // 1_000_000_000),
+            'review_status': rstat,
+            'ai_verdict': aiv,
+            'ai_score': ais,
+            'ai_reason': air,
+            'sync_status': sstat,
+        })
+    return {'total': total, 'page': page, 'limit': limit, 'items': items}
+
+
+def resolve_safe_media(rel_path: str):
+    cfg = common.load_config()
+    root = Path(cfg['nas_picture_root']).resolve()
+    full = (root / rel_path).resolve()
+    try:
+        full.relative_to(root)
+        if full.is_file():
+            return cfg, full
+    except ValueError:
+        return None, None
+    trash_root = common.get_trash_root(cfg)
+    tfull = (trash_root / rel_path).resolve()
+    try:
+        tfull.relative_to(trash_root)
+        if tfull.is_file():
+            return cfg, tfull
+    except ValueError:
+        return None, None
+    return None, None
+
+
+def get_thumb_file(rel_path: str, variant: str = 's') -> Path | None:
+    variant = 'l' if variant == 'l' else 's'
+    cfg, full = resolve_safe_media(rel_path)
+    if not full:
+        return None
+    st = full.stat()
+    ext = full.suffix.lower()
+    mtype = 'video' if ext in {e.lower() for e in cfg.get('video_extensions', [])} else 'image'
+    dst = common.thumb_path(cfg['thumbs_dir'], rel_path, st.st_size, st.st_mtime_ns, variant)
+    if common.ensure_thumb(full, mtype, dst, variant):
+        return dst
+    return None
+
+
+def _move_with_srt(src_file: Path, dst_file: Path) -> None:
+    if src_file.is_file():
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src_file), str(dst_file))
+    for srt_ext in ('.SRT', '.srt'):
+        src_srt = src_file.with_suffix(srt_ext)
+        if src_srt.is_file():
+            dst_srt = dst_file.with_suffix(srt_ext)
+            dst_srt.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src_srt), str(dst_srt))
+
+
+def review_items(action: str, paths: list[str]) -> dict:
+    if action not in ('approve', 'unapprove', 'delete', 'restore', 'purge', 'empty_trash'):
+        return {'ok': False, 'error': 'invalid action'}
+    if action != 'empty_trash' and not paths:
+        return {'ok': False, 'error': 'empty paths'}
+
+    cfg = common.load_config()
+    root = Path(cfg['nas_picture_root']).resolve()
+    trash_root = common.get_trash_root(cfg)
+    thumbs_dir = cfg['thumbs_dir']
+    now_ts = int(time.time())
+    expire_ts = now_ts + common.TRASH_RETENTION_DAYS * 86400
+    conn = common.open_db(cfg['state_db'])
+    affected = 0
+    ios_queued = 0
+    try:
+        if action == 'empty_trash':
+            rows = conn.execute('SELECT rel_path, size, mtime_ns FROM trash_items').fetchall()
+            for rel, sz, mt in rows:
+                tfull = (trash_root / rel).resolve()
+                try:
+                    tfull.relative_to(trash_root)
+                    common.unlink_with_srt(tfull)
+                    common.cleanup_empty_parents(tfull.parent, trash_root)
+                except ValueError:
+                    pass
+                common.remove_thumbs_for(thumbs_dir, rel, sz, mt)
+                conn.execute('DELETE FROM trash_items WHERE rel_path = ?', (rel,))
+                affected += 1
+            conn.commit()
+            return {'ok': True, 'affected': affected, 'ios_queued': 0}
+
+        for rel in paths:
+            if action in ('approve', 'unapprove', 'delete'):
+                row = conn.execute(
+                    """
+                    SELECT source_dir, media_type, size, mtime_ns, review_status,
+                           ai_verdict, ai_score, ai_reason, sync_status
+                    FROM media_items WHERE rel_path = ?
+                    """,
+                    (rel,),
+                ).fetchone()
+                if not row:
+                    continue
+                sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat = row
+                if action == 'approve':
+                    conn.execute(
+                        "UPDATE media_items SET review_status = 'approved', updated_at = ? WHERE rel_path = ?",
+                        (now_ts, rel),
+                    )
+                    affected += 1
+                elif action == 'unapprove':
+                    if sstat == 'none':
+                        conn.execute(
+                            "UPDATE media_items SET review_status = 'raw', updated_at = ? WHERE rel_path = ?",
+                            (now_ts, rel),
+                        )
+                        affected += 1
+                elif action == 'delete':
+                    full = (root / rel).resolve()
+                    tfull = (trash_root / rel).resolve()
+                    try:
+                        full.relative_to(root)
+                        tfull.relative_to(trash_root)
+                    except ValueError:
+                        continue
+                    try:
+                        _move_with_srt(full, tfull)
+                    except OSError:
+                        continue
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO trash_items(
+                            rel_path, source_dir, media_type, size, mtime_ns,
+                            prev_review_status, ai_verdict, ai_score, ai_reason,
+                            sync_status, deleted_at, expire_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (rel, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat, now_ts, expire_ts),
+                    )
+                    conn.execute('DELETE FROM media_items WHERE rel_path = ?', (rel,))
+                    if sdir == 'iOS':
+                        fname = os.path.basename(rel)
+                        stem = Path(fname).stem
+                        conn.execute(
+                            'INSERT INTO ios_delete_queue(filename, stem, rel_path, created_at) VALUES (?, ?, ?, ?)',
+                            (fname, stem, rel, now_ts),
+                        )
+                        ios_queued += 1
+                    affected += 1
+
+            elif action == 'restore':
+                row = conn.execute(
+                    """
+                    SELECT source_dir, media_type, size, mtime_ns, prev_review_status,
+                           ai_verdict, ai_score, ai_reason, sync_status
+                    FROM trash_items WHERE rel_path = ?
+                    """,
+                    (rel,),
+                ).fetchone()
+                if not row:
+                    continue
+                sdir, mtype, sz, mt, prev_rstat, aiv, ais, air, sstat = row
+                full = (root / rel).resolve()
+                tfull = (trash_root / rel).resolve()
+                try:
+                    full.relative_to(root)
+                    tfull.relative_to(trash_root)
+                except ValueError:
+                    continue
+                try:
+                    _move_with_srt(tfull, full)
+                    common.cleanup_empty_parents(tfull.parent, trash_root)
+                except OSError:
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO media_items(
+                        rel_path, source_dir, media_type, size, mtime_ns,
+                        review_status, ai_verdict, ai_score, ai_reason,
+                        sync_status, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (rel, sdir, mtype, sz, mt, prev_rstat, aiv, ais, air, sstat, now_ts),
+                )
+                conn.execute('DELETE FROM trash_items WHERE rel_path = ?', (rel,))
+                conn.execute('DELETE FROM ios_delete_queue WHERE rel_path = ? AND cleared_at IS NULL', (rel,))
+                affected += 1
+
+            elif action == 'purge':
+                row = conn.execute(
+                    'SELECT size, mtime_ns FROM trash_items WHERE rel_path = ?',
+                    (rel,),
+                ).fetchone()
+                if not row:
+                    continue
+                sz, mt = row
+                tfull = (trash_root / rel).resolve()
+                try:
+                    tfull.relative_to(trash_root)
+                    common.unlink_with_srt(tfull)
+                    common.cleanup_empty_parents(tfull.parent, trash_root)
+                except ValueError:
+                    pass
+                common.remove_thumbs_for(thumbs_dir, rel, sz, mt)
+                conn.execute('DELETE FROM trash_items WHERE rel_path = ?', (rel,))
+                affected += 1
+
+        conn.commit()
+    finally:
+        conn.close()
+    return {'ok': True, 'affected': affected, 'ios_queued': ios_queued}
+
+def get_ios_cleanup_list() -> list[dict]:
+    cfg = common.load_config()
+    conn = common.open_db(cfg['state_db'], readonly=True)
+    try:
+        rows = conn.execute(
+            'SELECT id, filename, stem, created_at FROM ios_delete_queue WHERE cleared_at IS NULL ORDER BY id ASC'
+        ).fetchall()
+    finally:
+        conn.close()
+    return [{'id': r[0], 'filename': r[1], 'stem': r[2], 'created_at': r[3]} for r in rows]
+
+
+def ack_ios_cleanup(ids: list[int] | None = None) -> dict:
+    cfg = common.load_config()
+    now_ts = int(time.time())
+    conn = common.open_db(cfg['state_db'])
+    try:
+        if ids:
+            placeholders = ','.join('?' for _ in ids)
+            cur = conn.execute(
+                f'UPDATE ios_delete_queue SET cleared_at = ? WHERE cleared_at IS NULL AND id IN ({placeholders})',
+                [now_ts] + ids,
+            )
+        else:
+            cur = conn.execute('UPDATE ios_delete_queue SET cleared_at = ? WHERE cleared_at IS NULL', (now_ts,))
+        conn.commit()
+        cleared = cur.rowcount
+    finally:
+        conn.close()
+    return {'ok': True, 'cleared': cleared}
+
+
+def guess_mime(path: Path) -> str:
+    mt, _ = mimetypes.guess_type(str(path))
+    if mt:
+        return mt
+    ext = path.suffix.lower()
+    if ext in ('.heic', '.heif'):
+        return 'image/heic'
+    if ext == '.mov':
+        return 'video/quicktime'
+    if ext == '.mp4':
+        return 'video/mp4'
+    return 'application/octet-stream'

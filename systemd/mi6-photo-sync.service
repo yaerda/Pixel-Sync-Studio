@@ -1,0 +1,14 @@
+[Unit]
+Description=Pixel-Sync-Studio NAS-to-Android Google Photos Sync & Junk Cleanup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0002
+Environment=HOME=/root
+ExecStart=/usr/bin/python3 /opt/mi6-photo-sync/mi6_photo_sync.py
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

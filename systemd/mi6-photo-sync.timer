@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Pixel-Sync-Studio photo sync & junk cleanup every 30 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
