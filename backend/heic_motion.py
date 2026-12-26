@@ -246,6 +246,38 @@ def extract_motion_mp4_offset(jpg_path: Path) -> int | None:
         return None
 
 
+def _sync_db_converted(state_db: str | None, nas_root: Path | None, removed_paths: list[Path], added_path: Path | None) -> None:
+    if not state_db or not nas_root:
+        return
+    try:
+        now_ts = int(time.time())
+        conn = sqlite3.connect(state_db, timeout=15)
+        try:
+            for p in removed_paths:
+                try:
+                    rel = p.relative_to(nas_root).as_posix()
+                    conn.execute("DELETE FROM media_items WHERE rel_path = ?", (rel,))
+                except ValueError:
+                    pass
+            if added_path and added_path.is_file():
+                try:
+                    rel = added_path.relative_to(nas_root).as_posix()
+                    sdir = rel.split("/", 1)[0]
+                    st = added_path.stat()
+                    conn.execute(
+                        """INSERT OR IGNORE INTO media_items(rel_path, source_dir, media_type, size, mtime_ns, review_status, sync_status, updated_at)
+                           VALUES (?, ?, 'image', ?, ?, 'raw', 'none', ?)""",
+                        (rel, sdir, st.st_size, st.st_mtime_ns, now_ts),
+                    )
+                except ValueError:
+                    pass
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        LOG.warning("DB sync after HEIC/Motion conversion failed: %s", e)
+
+
 def _cleanup_db_entries(state_db: str | None, thumbs_dir: str | None, nas_root: Path | None, removed_paths: list[Path]) -> None:
     if not state_db or not nas_root or not removed_paths:
         return
@@ -308,12 +340,14 @@ def normalize_directory(
                     out_mp = dp / f"{photo_p.stem}_MP.jpg"
                     if build_motion_photo(photo_p, mov_p, out_mp, ts_us=ts_us):
                         LOG.info("MotionPhoto created: %s (+ %s -> %s)", photo_p.name, mov_p.name, out_mp.name)
+                        pair_removed = []
                         for old_p in (photo_p, mov_p):
                             try:
                                 old_p.unlink()
-                                removed.append(old_p)
+                                pair_removed.append(old_p)
                             except OSError:
                                 pass
+                        _sync_db_converted(state_db, nas_root, pair_removed, out_mp)
                         stats["motion_created"] += 1
                     else:
                         stats["errors"] += 1
@@ -333,11 +367,13 @@ def normalize_directory(
                     continue
                 if convert_heic_to_jpeg_file(heic_p, out_jpg):
                     LOG.info("HEIC converted: %s -> %s", heic_p.name, out_jpg.name)
+                    h_removed = []
                     try:
                         heic_p.unlink()
-                        removed.append(heic_p)
+                        h_removed.append(heic_p)
                     except OSError:
                         pass
+                    _sync_db_converted(state_db, nas_root, h_removed, out_jpg)
                     stats["heic_converted"] += 1
                 else:
                     stats["errors"] += 1
@@ -349,12 +385,12 @@ def normalize_directory(
 if __name__ == "__main__":
     import sys
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/srv/nas/picture/iOS")
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/media/disk10T/nas/picture/iOS")
     res = normalize_directory(
         target,
         min_age_seconds=0,
-        state_db="/var/lib/pixel-sync-studio/state.db",
-        thumbs_dir="/var/lib/pixel-sync-studio/thumbs",
-        nas_root=Path("/srv/nas/picture"),
+        state_db="/media/linux-data/services/mi6-photo-sync/state.db",
+        thumbs_dir="/media/linux-data/services/mi6-photo-sync/thumbs",
+        nas_root=Path("/media/disk10T/nas/picture"),
     )
     print(json.dumps(res, ensure_ascii=False))
