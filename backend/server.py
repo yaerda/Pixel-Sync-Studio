@@ -57,7 +57,7 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def _serve_file_range(self, path: str, content_type: str, cache_control: str = "private, max-age=3600", head_only=False):
+    def _serve_file_range(self, path: str, content_type: str, cache_control: str = "private, max-age=3600", head_only=False, download_name=None):
         try:
             st = os.stat(path)
         except OSError:
@@ -95,6 +95,10 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
         if status == HTTPStatus.PARTIAL_CONTENT:
             self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
         self.send_header("Content-Length", str(length))
+        if download_name:
+            safe_ascii = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "_" for c in download_name)
+            encoded = urllib.parse.quote(download_name)
+            self.send_header("Content-Disposition", f'attachment; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded}')
         self.end_headers()
         if head_only or length == 0:
             return
@@ -142,7 +146,8 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
             if not full:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            self._serve_file_range(full, mi6_sync_api.guess_mime(full), cache_control="private, max-age=3600", head_only=head_only)
+            dl_name = Path(full).name if qs.get("download", ["0"])[0] == "1" else None
+            self._serve_file_range(full, mi6_sync_api.guess_mime(full), cache_control="private, max-age=3600", head_only=head_only, download_name=dl_name)
             return
         if path_only == "/api/ios-cleanup":
             items = mi6_sync_api.get_ios_cleanup_list()
