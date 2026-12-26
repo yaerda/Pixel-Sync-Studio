@@ -57,13 +57,13 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def _serve_file_range(self, path: str, content_type: str, cache_control: str = "private, max-age=3600", head_only=False, download_name=None):
+    def _serve_file_range(self, path: str, content_type: str, cache_control: str = "private, max-age=3600", head_only=False, download_name=None, base_offset: int = 0):
         try:
             st = os.stat(path)
         except OSError:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        total = st.st_size
+        total = max(0, st.st_size - base_offset)
         start, end = 0, total - 1
         status = HTTPStatus.OK
         rng = self.headers.get("Range")
@@ -103,7 +103,7 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
         if head_only or length == 0:
             return
         with open(path, "rb") as f:
-            f.seek(start)
+            f.seek(base_offset + start)
             remaining = length
             while remaining > 0:
                 chunk = f.read(min(CHUNK_SIZE, remaining))
@@ -139,6 +139,14 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             self._serve_file_range(tpath, "image/webp", cache_control="public, max-age=604800", head_only=head_only)
+            return
+        if path_only == "/api/motion":
+            rel = qs.get("path", [""])[0]
+            full, off = mi6_sync_api.get_motion_mp4_offset(rel)
+            if not full or off is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            self._serve_file_range(str(full), "video/mp4", cache_control="private, max-age=3600", head_only=head_only, base_offset=off)
             return
         if path_only == "/api/media":
             rel = qs.get("path", [""])[0]

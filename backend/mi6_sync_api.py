@@ -387,6 +387,7 @@ def list_items(source_dir: str = 'ALL', filt: str = 'raw', page: int = 1, limit:
             'name': os.path.basename(rel),
             'source_dir': sdir,
             'media_type': mtype,
+            'is_motion': os.path.basename(rel).lower().endswith('_mp.jpg') or os.path.basename(rel).lower().startswith('mvimg_'),
             'size': sz,
             'mtime': int(mt // 1_000_000_000),
             'review_status': rstat,
@@ -642,3 +643,14 @@ def guess_mime(path: Path) -> str:
     if ext == '.mp4':
         return 'video/mp4'
     return 'application/octet-stream'
+
+
+def get_motion_mp4_offset(rel_path: str):
+    _, full = resolve_safe_media(rel_path)
+    if not full or not full.is_file():
+        return None, None
+    import heic_motion
+    off = heic_motion.extract_motion_mp4_offset(full)
+    if off is None:
+        return None, None
+    return full, off

@@ -16,6 +16,7 @@ import urllib.parse
 
 sys.path.insert(0, "/opt/mi6-photo-sync")
 import mi6_common as common
+import heic_motion
 
 
 def write_live(state: dict) -> None:
@@ -115,6 +116,18 @@ def index_media_and_thumbs(cfg: dict, conn: sqlite3.Connection, logger: logging.
         sdir = root / sub
         if not sdir.is_dir():
             continue
+        try:
+            st_conv = heic_motion.normalize_directory(
+                sdir,
+                min_age_seconds=30,
+                state_db=cfg["state_db"],
+                thumbs_dir=thumbs_dir,
+                nas_root=root,
+            )
+            if st_conv.get("motion_created") or st_conv.get("heic_converted"):
+                log(f"HEIC/Motion normalized in {sub}: {st_conv}")
+        except Exception as e:
+            log(f"HEIC/Motion normalize error in {sub}: {e}", "WARNING")
         default_review = "approved" if sub in auto_approve else "raw"
         for dirpath, _, filenames in os.walk(sdir):
             for fname in filenames:

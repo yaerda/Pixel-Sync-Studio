@@ -133,9 +133,18 @@ def ensure_thumb(src_path: Path, media_type: str, dst_path: Path, variant: str =
     tmp_path = dst_path.with_suffix(".tmp.webp")
 
     if media_type == "image":
+        heic_tmp = None
         try:
             from PIL import Image, ImageOps
-            with Image.open(src_path) as im:
+            open_src = src_path
+            if src_path.suffix.lower() in (".heic", ".heif"):
+                heic_tmp = dst_path.with_suffix(".heic_tmp.jpg")
+                subprocess.run(
+                    ["heif-convert", "-q", "90", str(src_path), str(heic_tmp)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45, check=True,
+                )
+                open_src = heic_tmp
+            with Image.open(open_src) as im:
                 im = ImageOps.exif_transpose(im)
                 if im.mode not in ("RGB", "RGBA"):
                     im = im.convert("RGB")
@@ -150,6 +159,12 @@ def ensure_thumb(src_path: Path, media_type: str, dst_path: Path, variant: str =
             except OSError:
                 pass
             # Fallback to ffmpeg (e.g. HEIC/DNG)
+        finally:
+            if heic_tmp:
+                try:
+                    heic_tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     vf = f"scale='min({max_dim},iw)':'min({max_dim},ih)':force_original_aspect_ratio=decrease"
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
