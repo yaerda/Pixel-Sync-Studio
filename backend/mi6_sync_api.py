@@ -228,7 +228,7 @@ def trigger_ai_analyze(source_dir: str = 'ALL', limit: int = 0, paths: list[str]
     if not ai_mod.is_ai_configured(acfg):
         return {
             'ok': False,
-            'error': '请先在 /etc/mi6-photo-sync/ai.json 中填写 Azure OpenAI 的 endpoint 和 api_key',
+            'error': '请先在 armbian 的 /etc/mi6-photo-sync/ai.json 中填写 Azure OpenAI 的 endpoint 和 api_key',
         }
     st = get_ai_status()
     if st['running']:
@@ -238,7 +238,7 @@ def trigger_ai_analyze(source_dir: str = 'ALL', limit: int = 0, paths: list[str]
         clean_paths = [str(x) for x in paths if isinstance(x, str) and x.strip()]
         if not clean_paths:
             return {'ok': False, 'error': '未勾选任何有效文件'}
-        pfile = f"/var/lib/pixel-sync-studio/ai_paths_{int(time.time() * 1000)}.json"
+        pfile = f"/media/linux-data/services/mi6-photo-sync/ai_paths_{int(time.time() * 1000)}.json"
         with open(pfile, 'w', encoding='utf-8') as f:
             json.dump(clean_paths, f, ensure_ascii=False)
         cmd += ['--paths-file', pfile]
@@ -447,7 +447,7 @@ def _move_with_srt(src_file: Path, dst_file: Path) -> None:
 
 
 def review_items(action: str, paths: list[str]) -> dict:
-    if action not in ('approve', 'unapprove', 'delete', 'restore', 'purge', 'empty_trash'):
+    if action not in ('approve', 'approve_still', 'unapprove', 'delete', 'restore', 'purge', 'empty_trash'):
         return {'ok': False, 'error': 'invalid action'}
     if action != 'empty_trash' and not paths:
         return {'ok': False, 'error': 'empty paths'}
@@ -461,6 +461,7 @@ def review_items(action: str, paths: list[str]) -> dict:
     conn = common.open_db(cfg['state_db'])
     affected = 0
     ios_queued = 0
+    updated_items = []
     try:
         if action == 'empty_trash':
             rows = conn.execute('SELECT rel_path, size, mtime_ns FROM trash_items').fetchall()
@@ -479,7 +480,7 @@ def review_items(action: str, paths: list[str]) -> dict:
             return {'ok': True, 'affected': affected, 'ios_queued': 0}
 
         for rel in paths:
-            if action in ('approve', 'unapprove', 'delete'):
+            if action in ('approve', 'approve_still', 'unapprove', 'delete'):
                 row = conn.execute(
                     """
                     SELECT source_dir, media_type, size, mtime_ns, review_status,
@@ -496,6 +497,37 @@ def review_items(action: str, paths: list[str]) -> dict:
                         "UPDATE media_items SET review_status = 'approved', updated_at = ? WHERE rel_path = ?",
                         (now_ts, rel),
                     )
+                    affected += 1
+                elif action == 'approve_still':
+                    full = (root / rel).resolve()
+                    try:
+                        full.relative_to(root)
+                    except ValueError:
+                        continue
+                    if not full.is_file():
+                        continue
+                    import re as _re
+                    new_name = _re.sub(r'_MP(?=\.jpe?g$)', '', full.name, flags=_re.I)
+                    dst_full = full.with_name(new_name) if new_name != full.name else full
+                    if dst_full != full and dst_full.exists():
+                        dst_full = full
+                    if not heic_motion.strip_motion_to_still_jpeg(full, dst_full):
+                        continue
+                    new_st = dst_full.stat()
+                    new_rel = dst_full.relative_to(root).as_posix()
+                    common.remove_thumbs_for(thumbs_dir, rel, sz, mt)
+                    conn.execute(
+                        """UPDATE media_items
+                           SET rel_path = ?, size = ?, mtime_ns = ?, review_status = 'approved', updated_at = ?
+                           WHERE rel_path = ?""",
+                        (new_rel, new_st.st_size, new_st.st_mtime_ns, now_ts, rel),
+                    )
+                    updated_items.append({
+                        'old_path': rel,
+                        'new_path': new_rel,
+                        'name': dst_full.name,
+                        'size': new_st.st_size,
+                    })
                     affected += 1
                 elif action == 'unapprove':
                     if sstat == 'none':
@@ -597,7 +629,7 @@ def review_items(action: str, paths: list[str]) -> dict:
         conn.commit()
     finally:
         conn.close()
-    return {'ok': True, 'affected': affected, 'ios_queued': ios_queued}
+    return {'ok': True, 'affected': affected, 'ios_queued': ios_queued, 'updated': updated_items}
 
 def get_ios_cleanup_list() -> list[dict]:
     cfg = common.load_config()

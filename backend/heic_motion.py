@@ -215,6 +215,80 @@ def build_motion_photo(photo_path: Path, mov_path: Path, out_mp_jpg: Path, ts_us
             return False
 
 
+def strip_motion_to_still_jpeg(src_path: Path, dst_path: Path) -> bool:
+    """Losslessly strip embedded MP4 and MotionPhoto/MicroVideo XMP from a Motion Photo JPEG.
+    Preserves all EXIF/GPS/ICC metadata and original mtime.
+    """
+    try:
+        raw = src_path.read_bytes()
+    except OSError as e:
+        LOG.warning("Failed to read %s: %s", src_path, e)
+        return False
+
+    if not raw.startswith(b"\xff\xd8"):
+        return False
+
+    mp4_off = extract_motion_mp4_offset(src_path)
+    if mp4_off is not None and mp4_off > 2:
+        jpeg_bytes = raw[:mp4_off]
+    else:
+        eoi = raw.rfind(b"\xff\xd9")
+        if eoi < 2:
+            return False
+        jpeg_bytes = raw[: eoi + 2]
+
+    # Walk JPEG APP segments before SOS and strip MotionPhoto/MicroVideo XMP APP1
+    out = bytearray(jpeg_bytes[:2])
+    pos = 2
+    n = len(jpeg_bytes)
+    while pos + 4 <= n and jpeg_bytes[pos] == 0xFF:
+        marker = jpeg_bytes[pos + 1]
+        if marker in (0xDA, 0xD9):  # SOS or EOI -> copy rest verbatim
+            out.extend(jpeg_bytes[pos:])
+            pos = n
+            break
+        if marker in (0x01, 0xD8) or 0xD0 <= marker <= 0xD7:
+            out.extend(jpeg_bytes[pos : pos + 2])
+            pos += 2
+            continue
+        seg_len = int.from_bytes(jpeg_bytes[pos + 2 : pos + 4], "big")
+        seg_end = pos + 2 + seg_len
+        if seg_len < 2 or seg_end > n:
+            out.extend(jpeg_bytes[pos:])
+            pos = n
+            break
+        if marker == 0xE1 and jpeg_bytes[pos + 4 : pos + 4 + len(XMP_HEADER)] == XMP_HEADER:
+            seg_body = jpeg_bytes[pos + 4 + len(XMP_HEADER) : seg_end]
+            if b"MotionPhoto" in seg_body or b"MicroVideo" in seg_body:
+                pos = seg_end
+                continue
+        out.extend(jpeg_bytes[pos:seg_end])
+        pos = seg_end
+    if pos < n:
+        out.extend(jpeg_bytes[pos:])
+
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dst_path.with_name(f".{dst_path.stem}.still_tmp_{os.getpid()}.jpg")
+    try:
+        st = src_path.stat()
+        tmp_path.write_bytes(bytes(out))
+        os.utime(tmp_path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(tmp_path, dst_path)
+        if dst_path.resolve() != src_path.resolve():
+            try:
+                src_path.unlink()
+            except OSError:
+                pass
+        return True
+    except Exception as e:
+        LOG.warning("strip_motion_to_still_jpeg failed for %s: %s", src_path, e)
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
 def extract_motion_mp4_offset(jpg_path: Path) -> int | None:
     """Return byte offset where embedded MP4 begins in a Motion Photo JPEG, or None."""
     try:

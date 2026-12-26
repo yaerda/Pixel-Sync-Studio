@@ -374,6 +374,9 @@
   .lb-act.mute { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.18); min-width: 46px; padding: 0 14px; }
   .lb-act.mute:hover { background: rgba(255,255,255,0.22); }
   .lb-act.mute.is-muted { background: rgba(244,63,94,0.24); border-color: rgba(253,164,175,0.45); color: #fecdd3; }
+  .lb-act.still { background: rgba(16,185,129,0.22); border: 1px solid rgba(52,211,153,0.48); color: #a7f3d0; padding: 0 14px; font-size: 13px; }
+  .lb-act.still:hover { background: rgba(16,185,129,0.34); }
+  .lb-act.still svg { width: 17px; height: 17px; }
 
   /* Modal (iOS Cleanup) */
   .modal-bg {
@@ -591,6 +594,10 @@
       <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
     </button>
     <button class="lb-act mute" id="lb-btn-mute" style="display:none;" title="静音 / 取消静音 (M)" onclick="event.stopPropagation();toggleLbMotionMute()"></button>
+    <button class="lb-act still" id="lb-btn-still" style="display:none;" title="只保存静态 JPEG（去除动图并通过同步）" onclick="lbAction('approve_still')">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      <span>仅JPG</span>
+    </button>
     <button class="lb-act ok" id="lb-btn-ok" title="审核通过同步 (A / Enter)" onclick="lbAction(gFilter==='trash'?'restore':'approve')">
       <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
     </button>
@@ -1436,7 +1443,9 @@ function renderLightbox() {
   updateLbMuteBtn();
   const isTrash = gFilter === 'trash';
   const lbDel = document.getElementById('lb-btn-del');
+  const lbStill = document.getElementById('lb-btn-still');
   const lbOk = document.getElementById('lb-btn-ok');
+  if (lbStill) lbStill.style.display = (it.is_motion && !isTrash && it.sync_status === 'none') ? 'inline-flex' : 'none';
   if (lbDel) lbDel.title = isTrash ? '彻底永久删除 (D / Backspace)' : '移入回收站 (D / Backspace)';
   if (lbOk) {
     lbOk.title = isTrash ? '恢复到原目录 (A / Enter)' : '审核通过同步 (A / Enter)';
@@ -1451,19 +1460,36 @@ async function lbAction(action) {
   const it = lbItems[lbIndex];
   if (!it) return;
   if (action === 'purge' && !confirm(`彻底永久删除「${it.name}」？此操作不可恢复！`)) return;
-  await fetch('./api/review', {
+  if (action === 'approve_still') lbMotionPlaying = false;
+  const resp = await fetch('./api/review', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ action, paths: [it.rel_path] })
   });
-  if (gFilter === 'all' && action === 'approve') {
+  let rdata = null;
+  try { rdata = await resp.json(); } catch (_) {}
+  if (gFilter === 'all' && (action === 'approve' || action === 'approve_still')) {
+    const oldRel = it.rel_path;
     it.review_status = 'approved';
-    const gIt = gItems.find(x => x.rel_path === it.rel_path);
+    const gIt = gItems.find(x => x.rel_path === oldRel);
     if (gIt) gIt.review_status = 'approved';
+    if (action === 'approve_still') {
+      const upd = rdata && rdata.updated && rdata.updated[0];
+      it.is_motion = false;
+      if (upd) { it.rel_path = upd.new_path; it.name = upd.name; it.size = upd.size; }
+      if (gIt) {
+        gIt.is_motion = false;
+        if (upd) { gIt.rel_path = upd.new_path; gIt.name = upd.name; gIt.size = upd.size; }
+      }
+    }
     const strip = document.getElementById('lb-strip');
     if (strip && strip.children[lbIndex]) {
       const oldTag = strip.children[lbIndex].querySelector('.lb-thumb-tag');
       if (oldTag) oldTag.remove();
       strip.children[lbIndex].insertAdjacentHTML('beforeend', lbThumbTagHtml(it));
+      if (action === 'approve_still') {
+        const mv = strip.children[lbIndex].querySelector('.lb-thumb-v');
+        if (mv) mv.remove();
+      }
     }
     renderGallery();
     fetchStatus();
