@@ -561,7 +561,8 @@ def review_items(action: str, paths: list[str]) -> dict:
                     conn.execute('DELETE FROM media_items WHERE rel_path = ?', (rel,))
                     if sdir == 'iOS':
                         fname = os.path.basename(rel)
-                        stem = Path(fname).stem
+                        import re as _re
+                        stem = _re.sub(r'_MP$', '', Path(fname).stem, flags=_re.I)
                         conn.execute(
                             'INSERT INTO ios_delete_queue(filename, stem, rel_path, created_at) VALUES (?, ?, ?, ?)',
                             (fname, stem, rel, now_ts),
@@ -640,7 +641,8 @@ def get_ios_cleanup_list() -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [{'id': r[0], 'filename': r[1], 'stem': r[2], 'created_at': r[3]} for r in rows]
+    import re as _re
+    return [{'id': r[0], 'filename': r[1], 'stem': _re.sub(r'_MP$', '', r[2] or '', flags=_re.I), 'created_at': r[3]} for r in rows]
 
 
 def ack_ios_cleanup(ids: list[int] | None = None) -> dict:
