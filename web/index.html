@@ -932,8 +932,10 @@ function renderGallery() {
     const isSel = selected.has(it.rel_path);
     const enc = encodeURIComponent(it.rel_path);
     const isTrash = gFilter === 'trash';
+    const itemTrash = isTrash || it.review_status === 'trashed';
     let tag = '';
     if (isTrash) tag = `<span class="tile-tag ai-reject">${fmtTrashLeft(it.expire_at)}</span>`;
+    else if (it.review_status === 'trashed') tag = '<span class="tile-tag ai-reject">🗑</span>';
     else if (it.sync_status === 'cleaned') tag = '<span class="tile-tag cleaned">☁️✓</span>';
     else if (it.sync_status === 'pushed') tag = '<span class="tile-tag pushed">📱</span>';
     else if (it.review_status === 'approved') tag = '<span class="tile-tag approved">✓</span>';
@@ -944,7 +946,7 @@ function renderGallery() {
     const liveIcon = '<span class="tile-live" title="实况动图 (Motion Photo)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle class="live-ring-outer" cx="12" cy="12" r="9.5" stroke-dasharray="2.4 2.4"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg></span>';
     const vtag = it.media_type === 'video' ? '<span class="tile-tag">▶</span>' : (it.is_motion ? liveIcon : '');
     const chk = selMode ? `<span class="tile-chk">${isSel ? '✓' : ''}</span>` : tag;
-    const quick = !selMode ? (isTrash ? `<div class="tile-quick">
+    const quick = !selMode ? (itemTrash ? `<div class="tile-quick">
       <button class="qbtn del" title="彻底删除" onclick="event.stopPropagation();quickAction(${idx},'purge')"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
       <button class="qbtn ok" title="恢复" onclick="event.stopPropagation();quickAction(${idx},'restore')"><svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></button>
     </div>` : `<div class="tile-quick">
@@ -978,12 +980,23 @@ async function quickAction(idx, action) {
   const it = gItems[idx];
   if (!it) return;
   if (action === 'purge' && !confirm(`彻底永久删除「${it.name}」？此操作不可恢复！`)) return;
-  await fetch('./api/review', {
+  const resp = await fetch('./api/review', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ action, paths: [it.rel_path] })
   });
-  if (gFilter === 'all' && action === 'approve') {
-    it.review_status = 'approved';
+  let rdata = null;
+  try { rdata = await resp.json(); } catch (_) {}
+  if (gFilter !== 'trash' && (action === 'approve' || action === 'delete' || action === 'restore')) {
+    const upd = rdata && rdata.updated && rdata.updated[0];
+    if (action === 'approve') it.review_status = 'approved';
+    else if (action === 'delete') it.review_status = 'trashed';
+    else if (action === 'restore') {
+      it.review_status = (upd && upd.review_status) ? upd.review_status : 'raw';
+      if (upd) {
+        it.rel_path = upd.new_path; it.name = upd.name; it.size = upd.size;
+        if (typeof upd.is_motion === 'boolean') it.is_motion = upd.is_motion;
+      }
+    }
   } else {
     gItems.splice(idx, 1);
     gTotal = Math.max(0, gTotal - 1);
@@ -1384,7 +1397,7 @@ function closeLightbox() {
   updateLbUndoBtn();
   if (lbDirty) {
     lbDirty = false;
-    loadGallery();
+    renderGallery();
     fetchStatus();
   }
 }
