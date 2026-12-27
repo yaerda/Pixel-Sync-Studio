@@ -489,6 +489,39 @@
   }
   .trim-range.end::-moz-range-thumb { border-color: #22c55e; }
   .trim-time { font-size: 12px; font-family: ui-monospace, monospace; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .lb-busy-overlay {
+    position: absolute; inset: 0; z-index: 12;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(2,6,23,0.52); backdrop-filter: blur(4px);
+  }
+  .lb-busy-overlay.show { display: flex; }
+  .lb-busy-card {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    min-width: 240px; max-width: 86vw; padding: 18px 24px; border-radius: 16px;
+    background: rgba(15,23,42,0.92); border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 18px 40px rgba(0,0,0,0.5); color: #fff; text-align: center;
+  }
+  .lb-spin {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.18); border-top-color: #38bdf8;
+    animation: lbSpin .75s linear infinite;
+  }
+  @keyframes lbSpin { to { transform: rotate(360deg); } }
+  .lb-busy-title { font-size: 14px; font-weight: 700; letter-spacing: 0.2px; }
+  .lb-busy-sub { font-size: 12px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+  .lb-busy-track {
+    width: 100%; height: 4px; border-radius: 999px;
+    background: rgba(255,255,255,0.12); overflow: hidden; position: relative;
+  }
+  .lb-busy-bar {
+    position: absolute; top: 0; bottom: 0; width: 42%; border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #22c55e);
+    animation: lbSlide 1.15s ease-in-out infinite;
+  }
+  @keyframes lbSlide {
+    0% { left: -42%; }
+    100% { left: 100%; }
+  }
 
   /* Modal (iOS Cleanup) */
   .modal-bg {
@@ -706,6 +739,14 @@
     <button class="lb-nav next" aria-label="下一张" onclick="event.stopPropagation();lbStep(1)">
       <span class="lb-nav-ico"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
     </button>
+    <div class="lb-busy-overlay" id="lb-busy" onclick="event.stopPropagation()">
+      <div class="lb-busy-card">
+        <div class="lb-spin"></div>
+        <div class="lb-busy-title" id="lb-busy-title">正在处理…</div>
+        <div class="lb-busy-sub" id="lb-busy-sub">已耗时 0.0s</div>
+        <div class="lb-busy-track"><div class="lb-busy-bar"></div></div>
+      </div>
+    </div>
   </div>
   <div class="lb-caption" id="lb-meta" onclick="if(event.target===this)closeLightbox()"></div>
   <div class="lb-bot" id="lb-bot" onclick="if(event.target===this)closeLightbox()">
@@ -732,7 +773,7 @@
       <span class="trim-time" id="crop-info">100% × 100%</span>
     </div>
     <div class="lb-edit-row">
-      <button class="edit-btn" onclick="exitLbEditMode()">取消 (Esc)</button>
+      <button class="edit-btn" id="crop-btn-cancel" onclick="exitLbEditMode()">取消 (Esc)</button>
       <button class="edit-btn copy" id="crop-btn-copy" onclick="submitCrop('copy')">另存为新图</button>
       <button class="edit-btn replace" id="crop-btn-replace" onclick="submitCrop('replace')">覆盖原图（原图进回收站）</button>
     </div>
@@ -751,7 +792,7 @@
       <button class="edit-chip" id="trim-preview-btn" onclick="previewTrimSegment()">▶ 预览片段</button>
     </div>
     <div class="lb-edit-row">
-      <button class="edit-btn" onclick="exitLbEditMode()">取消 (Esc)</button>
+      <button class="edit-btn" id="trim-btn-cancel" onclick="exitLbEditMode()">取消 (Esc)</button>
       <button class="edit-btn copy" id="trim-btn-copy" onclick="submitTrim('copy')">另存为新片段</button>
       <button class="edit-btn replace" id="trim-btn-replace" onclick="submitTrim('replace')">覆盖原片（原片进回收站）</button>
     </div>
@@ -1392,6 +1433,7 @@ function openLightbox(idx) {
   maybePrefetchLbPages();
 }
 function closeLightbox() {
+  if (lbEditBusy) return;
   exitLbEditMode();
   lbMotionPlaying = false;
   lbSessionId += 1;
@@ -1417,6 +1459,7 @@ function onLbBackdropClick(e) {
   }
 }
 function lbJump(idx) {
+  if (lbEditBusy) return;
   exitLbEditMode();
   lbMotionPlaying = false;
   if (idx < 0 || idx >= lbItems.length) return;
@@ -1425,6 +1468,7 @@ function lbJump(idx) {
   maybePrefetchLbPages();
 }
 function lbStep(delta) {
+  if (lbEditBusy) return;
   exitLbEditMode();
   lbMotionPlaying = false;
   if (!lbItems.length) return closeLightbox();
@@ -1892,6 +1936,29 @@ async function lbUndo() {
 /* Lightbox Photo Crop & MP4 Fast Trim */
 let lbEditMode = ''; // '', 'crop', 'trim'
 let lbEditBusy = false;
+let lbBusyTimer = null;
+let lbBusyStart = 0;
+
+function setLbEditBusy(busy, title, hint) {
+  lbEditBusy = !!busy;
+  const ov = document.getElementById('lb-busy');
+  const tEl = document.getElementById('lb-busy-title');
+  const sEl = document.getElementById('lb-busy-sub');
+  if (lbBusyTimer) { clearInterval(lbBusyTimer); lbBusyTimer = null; }
+  if (busy) {
+    lbBusyStart = Date.now();
+    if (tEl) tEl.textContent = title || '正在处理…';
+    const suf = hint ? ` · ${hint}` : '';
+    const tick = () => {
+      if (sEl) sEl.textContent = `已耗时 ${((Date.now() - lbBusyStart) / 1000).toFixed(1)}s${suf}`;
+    };
+    tick();
+    lbBusyTimer = setInterval(tick, 100);
+    if (ov) ov.classList.add('show');
+  } else {
+    if (ov) ov.classList.remove('show');
+  }
+}
 let cropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
 let cropAspect = 'free';
 let cropDrag = null;
@@ -1924,10 +1991,11 @@ function updateLbEditBtn() {
   }
 }
 
-function exitLbEditMode() {
+function exitLbEditMode(force) {
   if (!lbEditMode) return;
+  if (lbEditBusy && !force) return;
   lbEditMode = '';
-  lbEditBusy = false;
+  setLbEditBusy(false);
   cropDrag = null;
   const ov = document.querySelector('#lb-media .crop-overlay');
   if (ov) ov.remove();
@@ -2159,12 +2227,13 @@ async function submitCrop(mode) {
   if (lbEditBusy) return;
   const it = lbItems[lbIndex];
   if (!it) return;
-  lbEditBusy = true;
+  const btnX = document.getElementById('crop-btn-cancel');
   const btnC = document.getElementById('crop-btn-copy');
   const btnR = document.getElementById('crop-btn-replace');
+  if (btnX) btnX.disabled = true;
   if (btnC) btnC.disabled = true;
   if (btnR) btnR.disabled = true;
-  showLbToast('正在裁剪保存…');
+  setLbEditBusy(true, mode === 'replace' ? '正在裁剪并覆盖原图…' : '正在裁剪另存为新图…', '保留 EXIF 元数据');
   try {
     const resp = await fetch('./api/crop', {
       method: 'POST', headers: {'Content-Type':'application/json'},
@@ -2181,12 +2250,13 @@ async function submitCrop(mode) {
     }
     const newIt = d.item;
     newIt._v = Date.now();
-    exitLbEditMode();
+    exitLbEditMode(true);
     applyEditedItemResult(mode, it, newIt, `裁剪完成 (${d.width}×${d.height})`);
   } catch (e) {
-    showLbToast('裁剪请求失败');
+    showLbToast('裁剪请求失败', true);
   } finally {
-    lbEditBusy = false;
+    setLbEditBusy(false);
+    if (btnX) btnX.disabled = false;
     if (btnC) btnC.disabled = false;
     if (btnR) btnR.disabled = (it.sync_status !== 'none');
   }
@@ -2299,12 +2369,15 @@ async function submitTrim(mode) {
     showLbToast('切割片段至少需要 0.2 秒');
     return;
   }
-  lbEditBusy = true;
+  if (trimState.vid) { try { trimState.vid.pause(); } catch (_) {} }
+  const btnX = document.getElementById('trim-btn-cancel');
   const btnC = document.getElementById('trim-btn-copy');
   const btnR = document.getElementById('trim-btn-replace');
+  if (btnX) btnX.disabled = true;
   if (btnC) btnC.disabled = true;
   if (btnR) btnR.disabled = true;
-  showLbToast('正在无损极速切割…');
+  const segLen = Math.max(0, trimState.end - trimState.start).toFixed(1);
+  setLbEditBusy(true, mode === 'replace' ? '正在无损切割并覆盖原片…' : '正在无损切割另存为新片段…', `片段 ${segLen}s · 写入磁盘中`);
   try {
     const resp = await fetch('./api/trim', {
       method: 'POST', headers: {'Content-Type':'application/json'},
@@ -2322,12 +2395,13 @@ async function submitTrim(mode) {
     }
     const newIt = d.item;
     newIt._v = Date.now();
-    exitLbEditMode();
+    exitLbEditMode(true);
     applyEditedItemResult(mode, it, newIt, `切割完成 (${d.duration}s)`);
   } catch (e) {
-    showLbToast('切割请求失败');
+    showLbToast('切割请求失败', true);
   } finally {
-    lbEditBusy = false;
+    setLbEditBusy(false);
+    if (btnX) btnX.disabled = false;
     if (btnC) btnC.disabled = false;
     if (btnR) btnR.disabled = (it.sync_status !== 'none');
   }
@@ -2364,6 +2438,7 @@ function applyEditedItemResult(mode, curItem, newItem, summaryText) {
 
 document.addEventListener('keydown', e => {
   if (lbIndex < 0) return;
+  if (lbEditBusy) { e.preventDefault(); return; }
   if (lbEditMode) {
     if (e.key === 'Escape') { e.preventDefault(); exitLbEditMode(); }
     else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); exitLbEditMode(); }
