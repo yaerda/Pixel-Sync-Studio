@@ -1890,6 +1890,12 @@ async function lbUndo() {
   } else if (entry.kind === 'restore') {
     apiAction = 'delete';
     toastMsg = '已撤销恢复 → 移回回收站';
+  } else if (entry.kind === 'edit_replace') {
+    apiAction = 'restore';
+    toastMsg = entry.editKind === 'trim' ? '已撤销切割 → 已还原原片' : '已撤销裁剪 → 已还原原图';
+  } else if (entry.kind === 'edit_copy') {
+    apiAction = 'delete';
+    toastMsg = entry.editKind === 'trim' ? '已撤销另存 → 新片段已移入回收站' : '已撤销另存 → 新图已移入回收站';
   }
   if (!apiAction) return;
 
@@ -1899,13 +1905,45 @@ async function lbUndo() {
   });
   let rdata = null;
   try { rdata = await resp.json(); } catch (_) {}
-  if (!resp.ok || (rdata && rdata.ok === false)) {
-    showLbToast('撤销失败');
+  if (!resp.ok || (rdata && rdata.ok === false) || (rdata && rdata.affected === 0)) {
+    showLbToast('撤销失败：原文件备份不存在或状态已变化', true);
+    return;
+  }
+
+  if (entry.kind === 'edit_copy') {
+    lbItems.splice(idx, 1);
+    const strip = document.getElementById('lb-strip');
+    if (strip && strip.children[idx]) strip.children[idx].remove();
+    lbUndoStack.forEach(u => { if (u.index > idx) u.index -= 1; });
+    const gIdx = gItems.findIndex(x => x.rel_path === entry.rel_path);
+    if (gIdx >= 0) gItems.splice(gIdx, 1);
+    const origIdx = lbItems.findIndex(x => x.rel_path === entry.orig_path);
+    lbIndex = origIdx >= 0 ? origIdx : Math.max(0, Math.min(idx - 1, lbItems.length - 1));
+    lbDirty = true;
+    renderLightbox();
+    fetchStatus();
+    showLbToast(toastMsg);
     return;
   }
 
   const gIt = gItems.find(x => x.rel_path === it.rel_path);
-  if (entry.kind === 'approve_still') {
+  if (entry.kind === 'edit_replace') {
+    const upd = rdata && rdata.updated && rdata.updated[0];
+    const ver = Date.now();
+    if (entry.prevItem) Object.assign(it, entry.prevItem);
+    if (upd) {
+      it.rel_path = upd.new_path || it.rel_path;
+      it.name = upd.name || it.name;
+      it.size = upd.size != null ? upd.size : it.size;
+      it.review_status = upd.review_status || it.review_status;
+      if (typeof upd.is_motion === 'boolean') it.is_motion = upd.is_motion;
+    }
+    it._v = ver;
+    if (gIt) {
+      Object.assign(gIt, it);
+      gIt._v = ver;
+    }
+  } else if (entry.kind === 'approve_still') {
     const upd = rdata && rdata.updated && rdata.updated[0];
     it.rel_path = (upd && upd.new_path) || entry.old_path;
     it.name = (upd && upd.name) || entry.old_name;
@@ -2271,7 +2309,7 @@ async function submitCrop(mode) {
     const newIt = d.item;
     newIt._v = Date.now();
     exitLbEditMode(true);
-    applyEditedItemResult(mode, it, newIt, `裁剪完成 (${d.width}×${d.height})`);
+    applyEditedItemResult(mode, it, newIt, `裁剪完成 (${d.width}×${d.height})`, 'crop');
   } catch (e) {
     showLbToast('裁剪请求失败', true);
   } finally {
@@ -2416,7 +2454,7 @@ async function submitTrim(mode) {
     const newIt = d.item;
     newIt._v = Date.now();
     exitLbEditMode(true);
-    applyEditedItemResult(mode, it, newIt, `切割完成 (${d.duration}s)`);
+    applyEditedItemResult(mode, it, newIt, `切割完成 (${d.duration}s)`, 'trim');
   } catch (e) {
     showLbToast('切割请求失败', true);
   } finally {
@@ -2427,21 +2465,40 @@ async function submitTrim(mode) {
   }
 }
 
-function applyEditedItemResult(mode, curItem, newItem, summaryText) {
+function applyEditedItemResult(mode, curItem, newItem, summaryText, editKind) {
   lbDirty = true;
   if (mode === 'replace') {
     const oldPath = curItem.rel_path;
+    const prevSnapshot = { ...curItem };
     Object.assign(curItem, newItem);
     const gIt = gItems.find(x => x.rel_path === oldPath);
     if (gIt) Object.assign(gIt, newItem);
+    lbUndoStack.push({
+      kind: 'edit_replace',
+      editKind: editKind || (curItem.media_type === 'video' ? 'trim' : 'crop'),
+      index: lbIndex,
+      rel_path: oldPath,
+      prevItem: prevSnapshot
+    });
+    if (lbUndoStack.length > 20) lbUndoStack.shift();
+    updateLbUndoBtn();
     refreshLbThumbAt(lbIndex);
     renderLightbox();
     fetchStatus();
-    showLbToast(`${summaryText} · 原文件已进回收站`);
+    showLbToast(`${summaryText} · 原文件已进回收站 (Z 可撤销)`);
   } else {
     const insertAt = lbIndex + 1;
     lbItems.splice(insertAt, 0, newItem);
     lbUndoStack.forEach(u => { if (u.index >= insertAt) u.index += 1; });
+    lbUndoStack.push({
+      kind: 'edit_copy',
+      editKind: editKind || (newItem.media_type === 'video' ? 'trim' : 'crop'),
+      index: insertAt,
+      rel_path: newItem.rel_path,
+      orig_path: curItem.rel_path
+    });
+    if (lbUndoStack.length > 20) lbUndoStack.shift();
+    updateLbUndoBtn();
     const strip = document.getElementById('lb-strip');
     if (strip) {
       const el = makeLbThumbEl(newItem);
@@ -2452,7 +2509,7 @@ function applyEditedItemResult(mode, curItem, newItem, summaryText) {
     lbIndex = insertAt;
     renderLightbox();
     fetchStatus();
-    showLbToast(`${summaryText} · 已另存为 ${newItem.name}`);
+    showLbToast(`${summaryText} · 已另存为 ${newItem.name} (Z 可撤销)`);
   }
 }
 
