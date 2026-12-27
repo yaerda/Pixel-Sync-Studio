@@ -276,7 +276,16 @@ def trigger_sync():
         return {'ok': False, 'error': str(e)}
 
 
-def list_items(source_dir: str = 'ALL', filt: str = 'raw', page: int = 1, limit: int = 48):
+def list_items(
+    source_dir: str = 'ALL',
+    filt: str = 'raw',
+    page: int = 1,
+    limit: int = 48,
+    before_mtime_ns: int | None = None,
+    before_path: str | None = None,
+    after_mtime_ns: int | None = None,
+    after_path: str | None = None,
+):
     cfg = common.load_config()
     page = max(1, page)
     limit = max(1, min(120, limit))
@@ -366,17 +375,61 @@ def list_items(source_dir: str = 'ALL', filt: str = 'raw', page: int = 1, limit:
     conn = common.open_db(cfg['state_db'], readonly=True)
     try:
         total = conn.execute(f'SELECT COUNT(*) FROM media_items {where_sql}', params).fetchone()[0]
-        rows = conn.execute(
-            f"""
-            SELECT rel_path, source_dir, media_type, size, mtime_ns,
-                   review_status, ai_verdict, ai_score, ai_reason, sync_status
-            FROM media_items
-            {where_sql}
-            ORDER BY mtime_ns DESC
-            LIMIT ? OFFSET ?
-            """,
-            params + [limit, offset],
-        ).fetchall()
+        if before_mtime_ns is not None:
+            c_where = list(where)
+            c_params = list(params)
+            if before_path:
+                c_where.append('(mtime_ns < ? OR (mtime_ns = ? AND rel_path < ?))')
+                c_params.extend([before_mtime_ns, before_mtime_ns, before_path])
+            else:
+                c_where.append('mtime_ns < ?')
+                c_params.append(before_mtime_ns)
+            c_sql = 'WHERE ' + ' AND '.join(c_where)
+            rows = conn.execute(
+                f"""
+                SELECT rel_path, source_dir, media_type, size, mtime_ns,
+                       review_status, ai_verdict, ai_score, ai_reason, sync_status
+                FROM media_items
+                {c_sql}
+                ORDER BY mtime_ns DESC, rel_path DESC
+                LIMIT ?
+                """,
+                c_params + [limit],
+            ).fetchall()
+        elif after_mtime_ns is not None:
+            c_where = list(where)
+            c_params = list(params)
+            if after_path:
+                c_where.append('(mtime_ns > ? OR (mtime_ns = ? AND rel_path > ?))')
+                c_params.extend([after_mtime_ns, after_mtime_ns, after_path])
+            else:
+                c_where.append('mtime_ns > ?')
+                c_params.append(after_mtime_ns)
+            c_sql = 'WHERE ' + ' AND '.join(c_where)
+            rows = conn.execute(
+                f"""
+                SELECT rel_path, source_dir, media_type, size, mtime_ns,
+                       review_status, ai_verdict, ai_score, ai_reason, sync_status
+                FROM media_items
+                {c_sql}
+                ORDER BY mtime_ns ASC, rel_path ASC
+                LIMIT ?
+                """,
+                c_params + [limit],
+            ).fetchall()
+            rows.reverse()
+        else:
+            rows = conn.execute(
+                f"""
+                SELECT rel_path, source_dir, media_type, size, mtime_ns,
+                       review_status, ai_verdict, ai_score, ai_reason, sync_status
+                FROM media_items
+                {where_sql}
+                ORDER BY mtime_ns DESC, rel_path DESC
+                LIMIT ? OFFSET ?
+                """,
+                params + [limit, offset],
+            ).fetchall()
     finally:
         conn.close()
 
@@ -390,6 +443,7 @@ def list_items(source_dir: str = 'ALL', filt: str = 'raw', page: int = 1, limit:
             'is_motion': os.path.basename(rel).lower().endswith('_mp.jpg') or os.path.basename(rel).lower().startswith('mvimg_'),
             'size': sz,
             'mtime': int(mt // 1_000_000_000),
+            'mtime_ns': str(mt),
             'review_status': rstat,
             'ai_verdict': aiv,
             'ai_score': ais,
@@ -916,6 +970,7 @@ def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str 
                     'is_motion': False,
                     'size': new_st.st_size,
                     'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                    'mtime_ns': str(new_st.st_mtime_ns),
                     'review_status': rstat,
                     'ai_verdict': aiv,
                     'ai_score': ais,
@@ -954,6 +1009,7 @@ def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str 
                 'is_motion': False,
                 'size': new_st.st_size,
                 'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                'mtime_ns': str(new_st.st_mtime_ns),
                 'review_status': 'raw',
                 'ai_verdict': None,
                 'ai_score': None,
@@ -1079,6 +1135,7 @@ def trim_video(rel_path: str, start: float, end: float, mode: str = 'replace') -
                     'is_motion': False,
                     'size': new_st.st_size,
                     'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                    'mtime_ns': str(new_st.st_mtime_ns),
                     'review_status': rstat,
                     'ai_verdict': aiv,
                     'ai_score': ais,
@@ -1116,6 +1173,7 @@ def trim_video(rel_path: str, start: float, end: float, mode: str = 'replace') -
                 'is_motion': False,
                 'size': new_st.st_size,
                 'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                'mtime_ns': str(new_st.st_mtime_ns),
                 'review_status': 'raw',
                 'ai_verdict': None,
                 'ai_score': None,

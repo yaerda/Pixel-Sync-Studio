@@ -1134,6 +1134,8 @@ async function emptyTrash() {
 let lbItems = [];
 let lbMinPage = 1;
 let lbMaxPage = 1;
+let lbHasMorePrev = false;
+let lbHasMoreNext = false;
 let lbFetchingPrev = false;
 let lbFetchingNext = false;
 let lbSessionId = 0;
@@ -1374,6 +1376,8 @@ function openLightbox(idx) {
   lbItems = gItems.slice();
   lbMinPage = gPage;
   lbMaxPage = gPage;
+  lbHasMorePrev = gPage > 1;
+  lbHasMoreNext = gPage < (window.gTotalPages || 1);
   lbFetchingPrev = false;
   lbFetchingNext = false;
   lbIndex = idx;
@@ -1515,30 +1519,50 @@ function preloadLbNeighbors() {
 }
 function maybePrefetchLbPages() {
   if (lbIndex < 0 || !lbItems.length) return;
-  const totalPages = window.gTotalPages || 1;
-  if (lbIndex >= Math.floor(lbItems.length * 2 / 3) && lbMaxPage < totalPages && !lbFetchingNext) {
+  if (lbIndex >= Math.floor(lbItems.length * 2 / 3) && lbHasMoreNext && !lbFetchingNext) {
     fetchLbPage('next');
   }
-  if (lbIndex <= Math.floor(lbItems.length / 3) && lbMinPage > 1 && !lbFetchingPrev) {
+  if (lbIndex <= Math.floor(lbItems.length / 3) && lbHasMorePrev && !lbFetchingPrev) {
     fetchLbPage('prev');
   }
 }
 async function fetchLbPage(dir) {
   const sess = lbSessionId;
-  const targetPage = dir === 'next' ? lbMaxPage + 1 : lbMinPage - 1;
-  if (targetPage < 1 || targetPage > (window.gTotalPages || 1)) return;
+  const useCursor = gFilter !== 'trash' && lbItems.length > 0;
+  let url = '';
+  let targetPage = dir === 'next' ? lbMaxPage + 1 : lbMinPage - 1;
+  if (useCursor) {
+    const anchor = dir === 'next' ? lbItems[lbItems.length - 1] : lbItems[0];
+    if (!anchor || !anchor.mtime_ns) {
+      if (dir === 'next') lbHasMoreNext = false;
+      else lbHasMorePrev = false;
+      return;
+    }
+    const q = dir === 'next'
+      ? `before_mtime_ns=${encodeURIComponent(anchor.mtime_ns)}&before_path=${encodeURIComponent(anchor.rel_path)}`
+      : `after_mtime_ns=${encodeURIComponent(anchor.mtime_ns)}&after_path=${encodeURIComponent(anchor.rel_path)}`;
+    url = `./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&limit=48&${q}`;
+  } else {
+    if (targetPage < 1 || targetPage > (window.gTotalPages || 1)) {
+      if (dir === 'next') lbHasMoreNext = false;
+      else lbHasMorePrev = false;
+      return;
+    }
+    url = `./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${targetPage}&limit=48`;
+  }
   if (dir === 'next') lbFetchingNext = true;
   else lbFetchingPrev = true;
   try {
-    const r = await fetch(`./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${targetPage}&limit=48`, { cache: 'no-store' });
+    const r = await fetch(url, { cache: 'no-store' });
     const d = await r.json();
     if (sess !== lbSessionId || lbIndex < 0) return;
+    const rawItems = d.items || [];
     const existing = new Set(lbItems.map(x => x.rel_path));
-    const added = (d.items || []).filter(x => !existing.has(x.rel_path));
+    const added = rawItems.filter(x => !existing.has(x.rel_path));
     const strip = document.getElementById('lb-strip');
     if (dir === 'next') {
-      lbMaxPage = targetPage;
       if (added.length) {
+        lbMaxPage = targetPage;
         lbItems.push(...added);
         if (strip) {
           const frag = document.createDocumentFragment();
@@ -1546,9 +1570,10 @@ async function fetchLbPage(dir) {
           strip.appendChild(frag);
         }
       }
+      if (rawItems.length < 48 || added.length === 0) lbHasMoreNext = false;
     } else {
-      lbMinPage = targetPage;
       if (added.length) {
+        lbMinPage = Math.max(1, targetPage);
         const prevSW = strip ? strip.scrollWidth : 0;
         const prevSL = strip ? strip.scrollLeft : 0;
         lbItems.unshift(...added);
@@ -1561,6 +1586,7 @@ async function fetchLbPage(dir) {
           strip.scrollLeft = prevSL + (strip.scrollWidth - prevSW);
         }
       }
+      if (rawItems.length < 48 || added.length === 0) lbHasMorePrev = false;
     }
     updateLbCaption();
   } catch (e) {

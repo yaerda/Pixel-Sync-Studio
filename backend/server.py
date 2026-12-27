@@ -129,7 +129,13 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
             filt = qs.get("filter", ["raw"])[0]
             page = int(qs.get("page", ["1"])[0] or "1")
             limit = int(qs.get("limit", ["48"])[0] or "48")
-            self._send_json(mi6_sync_api.list_items(sdir, filt, page, limit), head_only=head_only)
+            bm_raw = qs.get("before_mtime_ns", [""])[0]
+            bp = qs.get("before_path", [""])[0] or None
+            am_raw = qs.get("after_mtime_ns", [""])[0]
+            ap = qs.get("after_path", [""])[0] or None
+            bm = int(bm_raw) if bm_raw.isdigit() else None
+            am = int(am_raw) if am_raw.isdigit() else None
+            self._send_json(mi6_sync_api.list_items(sdir, filt, page, limit, bm, bp, am, ap), head_only=head_only)
             return
         if path_only == "/api/thumb":
             rel = qs.get("path", [""])[0]
