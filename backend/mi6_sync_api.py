@@ -500,22 +500,45 @@ def review_items(action: str, paths: list[str]) -> dict:
                     affected += 1
                 elif action == 'approve_still':
                     full = (root / rel).resolve()
+                    tfull = (trash_root / rel).resolve()
                     try:
                         full.relative_to(root)
+                        tfull.relative_to(trash_root)
                     except ValueError:
                         continue
                     if not full.is_file():
                         continue
                     import re as _re
+                    import shutil as _shutil
+                    try:
+                        tfull.parent.mkdir(parents=True, exist_ok=True)
+                        _shutil.copy2(full, tfull)
+                    except OSError:
+                        continue
                     new_name = _re.sub(r'_MP(?=\.jpe?g$)', '', full.name, flags=_re.I)
                     dst_full = full.with_name(new_name) if new_name != full.name else full
                     if dst_full != full and dst_full.exists():
                         dst_full = full
                     if not heic_motion.strip_motion_to_still_jpeg(full, dst_full):
+                        try:
+                            tfull.unlink(missing_ok=True)
+                            common.cleanup_empty_parents(tfull.parent, trash_root)
+                        except OSError:
+                            pass
                         continue
                     new_st = dst_full.stat()
                     new_rel = dst_full.relative_to(root).as_posix()
                     common.remove_thumbs_for(thumbs_dir, rel, sz, mt)
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO trash_items(
+                            rel_path, source_dir, media_type, size, mtime_ns,
+                            prev_review_status, ai_verdict, ai_score, ai_reason,
+                            sync_status, deleted_at, expire_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (rel, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat, now_ts, expire_ts),
+                    )
                     conn.execute(
                         """UPDATE media_items
                            SET rel_path = ?, size = ?, mtime_ns = ?, review_status = 'approved', updated_at = ?
@@ -527,6 +550,7 @@ def review_items(action: str, paths: list[str]) -> dict:
                         'new_path': new_rel,
                         'name': dst_full.name,
                         'size': new_st.st_size,
+                        'trash_path': rel,
                     })
                     affected += 1
                 elif action == 'unapprove':
@@ -589,6 +613,25 @@ def review_items(action: str, paths: list[str]) -> dict:
                     tfull.relative_to(trash_root)
                 except ValueError:
                     continue
+                import re as _re
+                still_rel = _re.sub(r'_MP(?=\.jpe?g$)', '', rel, flags=_re.I)
+                replaced_still = False
+                if still_rel != rel:
+                    srow = conn.execute(
+                        'SELECT size, mtime_ns, sync_status FROM media_items WHERE rel_path = ?',
+                        (still_rel,),
+                    ).fetchone()
+                    if srow and srow[2] == 'none':
+                        still_full = (root / still_rel).resolve()
+                        try:
+                            still_full.relative_to(root)
+                            if still_full.is_file():
+                                still_full.unlink()
+                        except (ValueError, OSError):
+                            pass
+                        common.remove_thumbs_for(thumbs_dir, still_rel, srow[0], srow[1])
+                        conn.execute('DELETE FROM media_items WHERE rel_path = ?', (still_rel,))
+                        replaced_still = True
                 try:
                     _move_with_srt(tfull, full)
                     common.cleanup_empty_parents(tfull.parent, trash_root)
@@ -606,6 +649,14 @@ def review_items(action: str, paths: list[str]) -> dict:
                 )
                 conn.execute('DELETE FROM trash_items WHERE rel_path = ?', (rel,))
                 conn.execute('DELETE FROM ios_delete_queue WHERE rel_path = ? AND cleared_at IS NULL', (rel,))
+                updated_items.append({
+                    'old_path': still_rel if replaced_still else rel,
+                    'new_path': rel,
+                    'name': full.name,
+                    'size': sz,
+                    'review_status': prev_rstat,
+                    'is_motion': heic_motion.extract_motion_mp4_offset(full) is not None,
+                })
                 affected += 1
 
             elif action == 'purge':
