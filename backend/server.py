@@ -192,6 +192,25 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
             body = self._read_json_body()
             self._send_json(mi6_sync_api.ack_ios_cleanup(body.get("ids")))
             return
+        if path_only == "/api/crop":
+            body = self._read_json_body()
+            res = mi6_sync_api.crop_image(
+                body.get("path", ""),
+                body.get("x", 0), body.get("y", 0),
+                body.get("w", 0), body.get("h", 0),
+                body.get("mode", "replace"),
+            )
+            self._send_json(res, status=HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST)
+            return
+        if path_only == "/api/trim":
+            body = self._read_json_body()
+            res = mi6_sync_api.trim_video(
+                body.get("path", ""),
+                body.get("start", 0), body.get("end", 0),
+                body.get("mode", "replace"),
+            )
+            self._send_json(res, status=HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST)
+            return
         self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)
 
 

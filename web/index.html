@@ -387,6 +387,103 @@
   .lb-act.still:hover { background: rgba(16,185,129,0.34); }
   .lb-act.still svg { width: 17px; height: 17px; }
 
+  /* Lightbox Crop & Trim Edit UI */
+  #lb-edit-btn.active { background: rgba(59,130,246,0.42) !important; box-shadow: 0 0 0 1px rgba(147,197,253,0.65); }
+  .crop-overlay {
+    position: absolute; z-index: 6; overflow: hidden; border-radius: 10px;
+    pointer-events: auto; touch-action: none; user-select: none; cursor: crosshair;
+  }
+  .crop-box {
+    position: absolute; border: 2px solid #fff;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.58), inset 0 0 0 1px rgba(0,0,0,0.35);
+    cursor: move; box-sizing: border-box;
+  }
+  .crop-grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px);
+    background-size: 33.333% 33.333%;
+    background-position: -1px -1px;
+  }
+  .crop-handle {
+    position: absolute; width: 18px; height: 18px; z-index: 2;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .crop-handle::after {
+    content: ""; width: 10px; height: 10px; border-radius: 2px;
+    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.7);
+  }
+  .crop-handle.nw { left: -9px; top: -9px; cursor: nwse-resize; }
+  .crop-handle.ne { right: -9px; top: -9px; cursor: nesw-resize; }
+  .crop-handle.sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+  .crop-handle.se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+  .crop-handle.n { left: 50%; top: -9px; transform: translateX(-50%); cursor: ns-resize; }
+  .crop-handle.s { left: 50%; bottom: -9px; transform: translateX(-50%); cursor: ns-resize; }
+  .crop-handle.w { left: -9px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+  .crop-handle.e { right: -9px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+  .lb-edit-bar {
+    display: none; flex-direction: column; align-items: center; gap: 10px;
+    padding: 8px 16px 12px; color: #e2e8f0;
+  }
+  .lb-edit-bar.show { display: flex; }
+  .lb-edit-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+    max-width: 780px; width: 100%;
+  }
+  .edit-chip {
+    height: 30px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08);
+    color: #e2e8f0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    transition: background .15s, border-color .15s;
+  }
+  .edit-chip:hover { background: rgba(255,255,255,0.16); }
+  .edit-chip.active { background: rgba(59,130,246,0.34); border-color: rgba(147,197,253,0.7); color: #fff; }
+  .edit-btn {
+    height: 36px; padding: 0 15px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.12); color: #fff; font-size: 13px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .edit-btn:hover { background: rgba(255,255,255,0.2); }
+  .edit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .edit-btn.copy { background: rgba(59,130,246,0.28); border-color: rgba(96,165,250,0.6); color: #dbeafe; }
+  .edit-btn.copy:hover:not(:disabled) { background: rgba(59,130,246,0.42); }
+  .edit-btn.replace { background: var(--green); border-color: transparent; color: #fff; }
+  .edit-btn.replace:hover:not(:disabled) { filter: brightness(1.08); }
+  .trim-track-wrap {
+    position: relative; width: min(680px, 92vw); height: 34px;
+    display: flex; align-items: center; user-select: none;
+  }
+  .trim-track-bg {
+    position: absolute; left: 0; right: 0; height: 8px; border-radius: 999px;
+    background: rgba(255,255,255,0.16); overflow: hidden;
+  }
+  .trim-track-sel {
+    position: absolute; top: 0; bottom: 0;
+    background: linear-gradient(90deg, #38bdf8, #22c55e); border-radius: 999px;
+  }
+  .trim-playhead {
+    position: absolute; top: 4px; bottom: 4px; width: 2px;
+    background: #fbbf24; pointer-events: none; z-index: 2; border-radius: 2px;
+  }
+  .trim-range {
+    position: absolute; left: 0; top: 0; width: 100%; height: 34px; margin: 0;
+    -webkit-appearance: none; appearance: none; background: transparent;
+    pointer-events: none; z-index: 3;
+  }
+  .trim-range::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; pointer-events: auto;
+    width: 18px; height: 24px; border-radius: 6px; background: #fff;
+    border: 2px solid #0ea5e9; box-shadow: 0 2px 6px rgba(0,0,0,0.5); cursor: ew-resize;
+  }
+  .trim-range.end::-webkit-slider-thumb { border-color: #22c55e; }
+  .trim-range::-moz-range-thumb {
+    pointer-events: auto; width: 16px; height: 22px; border-radius: 6px;
+    background: #fff; border: 2px solid #0ea5e9; box-shadow: 0 2px 6px rgba(0,0,0,0.5); cursor: ew-resize;
+  }
+  .trim-range.end::-moz-range-thumb { border-color: #22c55e; }
+  .trim-time { font-size: 12px; font-family: ui-monospace, monospace; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+
   /* Modal (iOS Cleanup) */
   .modal-bg {
     position: fixed; inset: 0; z-index: 998; background: rgba(0,0,0,0.65);
@@ -578,6 +675,9 @@
   <div class="lb-top" onclick="if(event.target===this)onLbCloseClick()">
     <div class="lb-badges" id="lb-badges"></div>
     <div style="display:flex;gap:8px;flex-shrink:0;">
+      <button class="icon-btn" id="lb-edit-btn" title="裁剪 / 切割 (C)" style="background:rgba(255,255,255,0.12);color:#fff;" onclick="toggleLbEditMode()">
+        <svg viewBox="0 0 24 24"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/></svg>
+      </button>
       <button class="icon-btn" id="lb-undo-btn" title="撤销上一步 (Z)" disabled style="background:rgba(255,255,255,0.12);color:#fff;" onclick="lbUndo()">
         <svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
       </button>
@@ -602,7 +702,7 @@
     </button>
   </div>
   <div class="lb-caption" id="lb-meta" onclick="if(event.target===this)closeLightbox()"></div>
-  <div class="lb-bot" onclick="if(event.target===this)closeLightbox()">
+  <div class="lb-bot" id="lb-bot" onclick="if(event.target===this)closeLightbox()">
     <button class="lb-act del" id="lb-btn-del" title="移入回收站 (D / Backspace)" onclick="lbPrimaryDel()">
       <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
     </button>
@@ -614,6 +714,41 @@
     <button class="lb-act ok" id="lb-btn-ok" title="审核通过同步 (A / Enter)" onclick="lbPrimaryOk()">
       <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
     </button>
+  </div>
+  <div class="lb-edit-bar" id="lb-crop-bar" onclick="event.stopPropagation()">
+    <div class="lb-edit-row">
+      <button class="edit-chip active" data-aspect="free" onclick="setCropAspect('free')">自由</button>
+      <button class="edit-chip" data-aspect="orig" onclick="setCropAspect('orig')">原比例</button>
+      <button class="edit-chip" data-aspect="16:9" onclick="setCropAspect('16:9')">16:9</button>
+      <button class="edit-chip" data-aspect="4:3" onclick="setCropAspect('4:3')">4:3</button>
+      <button class="edit-chip" data-aspect="1:1" onclick="setCropAspect('1:1')">1:1</button>
+      <button class="edit-chip" data-aspect="9:16" onclick="setCropAspect('9:16')">9:16</button>
+      <span class="trim-time" id="crop-info">100% × 100%</span>
+    </div>
+    <div class="lb-edit-row">
+      <button class="edit-btn" onclick="exitLbEditMode()">取消 (Esc)</button>
+      <button class="edit-btn copy" id="crop-btn-copy" onclick="submitCrop('copy')">另存为新图</button>
+      <button class="edit-btn replace" id="crop-btn-replace" onclick="submitCrop('replace')">覆盖原图（原图进回收站）</button>
+    </div>
+  </div>
+  <div class="lb-edit-bar" id="lb-trim-bar" onclick="event.stopPropagation()">
+    <div class="trim-track-wrap">
+      <div class="trim-track-bg"><div class="trim-track-sel" id="trim-sel"></div></div>
+      <div class="trim-playhead" id="trim-playhead" style="left:0%"></div>
+      <input type="range" class="trim-range start" id="trim-start" min="0" max="100" step="0.05" value="0" oninput="onTrimSlider('start')" />
+      <input type="range" class="trim-range end" id="trim-end" min="0" max="100" step="0.05" value="100" oninput="onTrimSlider('end')" />
+    </div>
+    <div class="lb-edit-row">
+      <button class="edit-chip" title="将当前播放时间设为起点 ([)" onclick="setTrimPoint('start')">[ 设为起点</button>
+      <span class="trim-time" id="trim-time-label">00:00.0 → 00:00.0 (0.0s)</span>
+      <button class="edit-chip" title="将当前播放时间设为终点 (])" onclick="setTrimPoint('end')">设为终点 ]</button>
+      <button class="edit-chip" id="trim-preview-btn" onclick="previewTrimSegment()">▶ 预览片段</button>
+    </div>
+    <div class="lb-edit-row">
+      <button class="edit-btn" onclick="exitLbEditMode()">取消 (Esc)</button>
+      <button class="edit-btn copy" id="trim-btn-copy" onclick="submitTrim('copy')">另存为新片段</button>
+      <button class="edit-btn replace" id="trim-btn-replace" onclick="submitTrim('replace')">覆盖原片（原片进回收站）</button>
+    </div>
   </div>
   <div class="lb-strip" id="lb-strip"></div>
 </div>
@@ -817,7 +952,7 @@ function renderGallery() {
     </div>`) : '';
 
     return `<div class="tile ${isSel?'selected':''}" onclick="onTileClick(${idx})">
-      <img loading="lazy" src="./api/thumb?path=${enc}&size=s" alt="" />
+      <img loading="lazy" src="./api/thumb?path=${enc}&size=s${it._v?'&v='+it._v:''}" alt="" />
       <div class="tile-top">${chk}${vtag}</div>
       <div class="tile-bot"><span>${it.ai_score != null ? `★${Number(it.ai_score).toFixed(1)}` : fmtBytes(it.size)}${it.ai_reason ? ' · ' + esc(it.ai_reason) : ''}</span></div>
       ${quick}
@@ -1089,7 +1224,12 @@ function positionLbLiveBadge() {
   badge.style.right = Math.round(rightPx) + 'px';
   badge.style.opacity = '1';
 }
-window.addEventListener('resize', () => { if (lbIndex >= 0) positionLbLiveBadge(); });
+window.addEventListener('resize', () => {
+  if (lbIndex >= 0) {
+    positionLbLiveBadge();
+    if (lbEditMode === 'crop') positionCropOverlay();
+  }
+});
 
 function toggleLbMotion() {
   const it = lbItems[lbIndex];
@@ -1203,12 +1343,14 @@ function makeLbThumbEl(it) {
   const div = document.createElement('div');
   div.className = 'lb-thumb';
   const enc = encodeURIComponent(it.rel_path);
+  const vq = it._v ? `&v=${it._v}` : '';
   const v = it.media_type === 'video' ? '<span class="lb-thumb-v">▶</span>' : (it.is_motion ? '<span class="lb-thumb-v">◎</span>' : '');
-  div.innerHTML = `<img loading="lazy" src="./api/thumb?path=${enc}&size=s" alt="" />${lbThumbTagHtml(it)}${v}`;
+  div.innerHTML = `<img loading="lazy" src="./api/thumb?path=${enc}&size=s${vq}" alt="" />${lbThumbTagHtml(it)}${v}`;
   return div;
 }
 
 function openLightbox(idx) {
+  lbEditMode = '';
   lbMotionPlaying = false;
   lbUndoStack = [];
   lbDirty = false;
@@ -1226,6 +1368,7 @@ function openLightbox(idx) {
   maybePrefetchLbPages();
 }
 function closeLightbox() {
+  exitLbEditMode();
   lbMotionPlaying = false;
   lbSessionId += 1;
   if (lbFullscreen) setLbFullscreen(false, true);
@@ -1244,11 +1387,13 @@ function closeLightbox() {
   }
 }
 function onLbBackdropClick(e) {
+  if (lbEditMode) return;
   if (e.target.id === 'lb-stage' || e.target.id === 'lb-media') {
     onLbCloseClick();
   }
 }
 function lbJump(idx) {
+  exitLbEditMode();
   lbMotionPlaying = false;
   if (idx < 0 || idx >= lbItems.length) return;
   lbIndex = idx;
@@ -1256,6 +1401,7 @@ function lbJump(idx) {
   maybePrefetchLbPages();
 }
 function lbStep(delta) {
+  exitLbEditMode();
   lbMotionPlaying = false;
   if (!lbItems.length) return closeLightbox();
   const next = lbIndex + delta;
@@ -1436,7 +1582,7 @@ function renderLightbox() {
       vid.title = '点击暂停实况 (Space)';
       vid.addEventListener('click', e => { e.stopPropagation(); toggleLbMotion(); });
     }
-    vid.src = isMotionVid ? `./api/motion?path=${enc}` : `./api/media?path=${enc}`;
+    vid.src = (isMotionVid ? `./api/motion?path=${enc}` : `./api/media?path=${enc}`) + (it._v ? `&v=${it._v}` : '');
     const done = () => {
       if (tok === lbRenderToken) {
         box.classList.remove('loading');
@@ -1462,8 +1608,9 @@ function renderLightbox() {
       img.title = '点击播放实况 (Space)';
       img.addEventListener('click', e => { e.stopPropagation(); toggleLbMotion(); });
     }
-    const thumbUrl = `./api/thumb?path=${enc}&size=l`;
-    const origUrl = `./api/media?path=${enc}`;
+    const vq = it._v ? `&v=${it._v}` : '';
+    const thumbUrl = `./api/thumb?path=${enc}&size=l${vq}`;
+    const origUrl = `./api/media?path=${enc}${vq}`;
     const done = () => {
       if (tok !== lbRenderToken) return;
       box.classList.remove('loading');
@@ -1502,6 +1649,7 @@ function renderLightbox() {
     if (img.complete && img.naturalWidth > 0) done();
   }
   updateLbMuteBtn();
+  updateLbEditBtn();
   const isTrash = isCurrentLbTrash();
   const lbDel = document.getElementById('lb-btn-del');
   const lbStill = document.getElementById('lb-btn-still');
@@ -1686,7 +1834,7 @@ async function lbUndo() {
     sy = e.touches[0].clientY;
   }, { passive: true });
   st.addEventListener('touchend', e => {
-    if (lbIndex < 0 || e.changedTouches.length !== 1) return;
+    if (lbIndex < 0 || lbEditMode || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - sx;
     const dy = e.changedTouches[0].clientY - sy;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
@@ -1695,9 +1843,495 @@ async function lbUndo() {
   }, { passive: true });
 })();
 
+/* Lightbox Photo Crop & MP4 Fast Trim */
+let lbEditMode = ''; // '', 'crop', 'trim'
+let lbEditBusy = false;
+let cropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+let cropAspect = 'free';
+let cropDrag = null;
+let trimState = { dur: 0, start: 0, end: 0, previewing: false, vid: null, onTimeUpdate: null };
+
+function fmtTimeSec(s) {
+  const v = Math.max(0, Number(s) || 0);
+  const m = Math.floor(v / 60);
+  const rem = v - m * 60;
+  return `${m < 10 ? '0' : ''}${m}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
+}
+
+function updateLbEditBtn() {
+  const btn = document.getElementById('lb-edit-btn');
+  if (!btn) return;
+  const it = lbItems[lbIndex];
+  const isTrash = isCurrentLbTrash();
+  if (!it || isTrash) {
+    btn.style.display = 'none';
+    return;
+  }
+  btn.style.display = 'inline-flex';
+  btn.classList.toggle('active', !!lbEditMode);
+  if (it.media_type === 'video') {
+    btn.title = lbEditMode === 'trim' ? '退出切割 (C / Esc)' : '快速切割 MP4 (C)';
+    btn.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>';
+  } else {
+    btn.title = lbEditMode === 'crop' ? '退出裁剪 (C / Esc)' : '快速裁剪照片 (C)';
+    btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/></svg>';
+  }
+}
+
+function exitLbEditMode() {
+  if (!lbEditMode) return;
+  lbEditMode = '';
+  lbEditBusy = false;
+  cropDrag = null;
+  const ov = document.querySelector('#lb-media .crop-overlay');
+  if (ov) ov.remove();
+  if (trimState.vid && trimState.onTimeUpdate) {
+    trimState.vid.removeEventListener('timeupdate', trimState.onTimeUpdate);
+  }
+  trimState = { dur: 0, start: 0, end: 0, previewing: false, vid: null, onTimeUpdate: null };
+  const bot = document.getElementById('lb-bot');
+  const cropBar = document.getElementById('lb-crop-bar');
+  const trimBar = document.getElementById('lb-trim-bar');
+  if (bot) bot.style.display = 'flex';
+  if (cropBar) cropBar.classList.remove('show');
+  if (trimBar) trimBar.classList.remove('show');
+  updateLbEditBtn();
+}
+
+function toggleLbEditMode() {
+  const it = lbItems[lbIndex];
+  if (!it || isCurrentLbTrash()) return;
+  if (lbEditMode) { exitLbEditMode(); return; }
+  if (it.media_type === 'video') enterTrimMode();
+  else enterCropMode();
+}
+
+function enterCropMode() {
+  const it = lbItems[lbIndex];
+  if (!it || it.media_type === 'video') return;
+  if (lbMotionPlaying) {
+    lbMotionPlaying = false;
+    renderLightbox();
+  }
+  lbEditMode = 'crop';
+  cropAspect = 'free';
+  cropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+  const bot = document.getElementById('lb-bot');
+  const cropBar = document.getElementById('lb-crop-bar');
+  if (bot) bot.style.display = 'none';
+  if (cropBar) cropBar.classList.add('show');
+  document.querySelectorAll('#lb-crop-bar .edit-chip').forEach(el => {
+    el.classList.toggle('active', el.dataset.aspect === 'free');
+  });
+  const repBtn = document.getElementById('crop-btn-replace');
+  if (repBtn) {
+    const canReplace = it.sync_status === 'none';
+    repBtn.disabled = !canReplace;
+    repBtn.title = canReplace ? '替换原图（原图自动备份至 7 天回收站）' : '已同步照片不支持覆盖，请使用另存为新图';
+  }
+  updateLbEditBtn();
+  mountCropOverlay();
+}
+
+function getRenderedImgRect() {
+  const box = document.getElementById('lb-media');
+  const img = box && box.querySelector('img');
+  if (!box || !img) return null;
+  const br = box.getBoundingClientRect();
+  const mr = img.getBoundingClientRect();
+  if (!mr.width || !mr.height) return null;
+  const nw = img.naturalWidth || mr.width;
+  const nh = img.naturalHeight || mr.height;
+  const scale = Math.min(mr.width / nw, mr.height / nh);
+  const rw = nw * scale, rh = nh * scale;
+  const left = (mr.left + (mr.width - rw) / 2) - br.left;
+  const top = (mr.top + (mr.height - rh) / 2) - br.top;
+  return { left, top, width: rw, height: rh, nw, nh };
+}
+
+function mountCropOverlay() {
+  const box = document.getElementById('lb-media');
+  if (!box) return;
+  const old = box.querySelector('.crop-overlay');
+  if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.className = 'crop-overlay';
+  ov.innerHTML = `<div class="crop-box">
+    <div class="crop-grid"></div>
+    <div class="crop-handle nw" data-h="nw"></div>
+    <div class="crop-handle n" data-h="n"></div>
+    <div class="crop-handle ne" data-h="ne"></div>
+    <div class="crop-handle e" data-h="e"></div>
+    <div class="crop-handle se" data-h="se"></div>
+    <div class="crop-handle s" data-h="s"></div>
+    <div class="crop-handle sw" data-h="sw"></div>
+    <div class="crop-handle w" data-h="w"></div>
+  </div>`;
+  ov.addEventListener('pointerdown', onCropPointerDown);
+  box.appendChild(ov);
+  positionCropOverlay();
+  const img = box.querySelector('img');
+  if (img && (!img.complete || !img.naturalWidth)) {
+    img.addEventListener('load', () => { if (lbEditMode === 'crop') positionCropOverlay(); }, { once: true });
+  }
+}
+
+function positionCropOverlay() {
+  const ov = document.querySelector('#lb-media .crop-overlay');
+  if (!ov) return;
+  const r = getRenderedImgRect();
+  if (!r) return;
+  ov.style.left = r.left + 'px';
+  ov.style.top = r.top + 'px';
+  ov.style.width = r.width + 'px';
+  ov.style.height = r.height + 'px';
+  renderCropBox();
+}
+
+function renderCropBox() {
+  const cbox = document.querySelector('#lb-media .crop-box');
+  if (!cbox) return;
+  cbox.style.left = (cropRect.x * 100).toFixed(3) + '%';
+  cbox.style.top = (cropRect.y * 100).toFixed(3) + '%';
+  cbox.style.width = (cropRect.w * 100).toFixed(3) + '%';
+  cbox.style.height = (cropRect.h * 100).toFixed(3) + '%';
+  const info = document.getElementById('crop-info');
+  if (info) {
+    info.textContent = `${Math.round(cropRect.w * 100)}% × ${Math.round(cropRect.h * 100)}%`;
+  }
+}
+
+function getTargetAspectRatio() {
+  const r = getRenderedImgRect();
+  if (!r || !r.width || !r.height) return null;
+  const imgRatio = r.width / r.height;
+  if (cropAspect === 'free') return null;
+  if (cropAspect === 'orig') return 1.0; // normalized w/h = 1 keeps original aspect
+  const map = { '16:9': 16/9, '4:3': 4/3, '1:1': 1, '9:16': 9/16 };
+  const target = map[cropAspect];
+  return target ? (target / imgRatio) : null;
+}
+
+function setCropAspect(aspect) {
+  cropAspect = aspect;
+  document.querySelectorAll('#lb-crop-bar .edit-chip').forEach(el => {
+    el.classList.toggle('active', el.dataset.aspect === aspect);
+  });
+  const normRatio = getTargetAspectRatio();
+  if (normRatio) {
+    const cx = cropRect.x + cropRect.w / 2;
+    const cy = cropRect.y + cropRect.h / 2;
+    let w = cropRect.w;
+    let h = w / normRatio;
+    if (h > 0.96) { h = 0.96; w = h * normRatio; }
+    if (w > 0.96) { w = 0.96; h = w / normRatio; }
+    const x = Math.max(0, Math.min(1 - w, cx - w / 2));
+    const y = Math.max(0, Math.min(1 - h, cy - h / 2));
+    cropRect = { x, y, w, h };
+  }
+  renderCropBox();
+}
+
+function onCropPointerDown(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const ov = e.currentTarget;
+  const rect = ov.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const handle = e.target.closest('.crop-handle');
+  const inBox = e.target.closest('.crop-box');
+  let mode = 'new';
+  if (handle) mode = handle.dataset.h;
+  else if (inBox) mode = 'move';
+
+  const startX = (e.clientX - rect.left) / rect.width;
+  const startY = (e.clientY - rect.top) / rect.height;
+  cropDrag = { mode, rect, startX, startY, orig: { ...cropRect } };
+  ov.setPointerCapture(e.pointerId);
+
+  const onMove = ev => {
+    if (!cropDrag) return;
+    const nx = Math.max(0, Math.min(1, (ev.clientX - cropDrag.rect.left) / cropDrag.rect.width));
+    const ny = Math.max(0, Math.min(1, (ev.clientY - cropDrag.rect.top) / cropDrag.rect.height));
+    const dx = nx - cropDrag.startX;
+    const dy = ny - cropDrag.startY;
+    const o = cropDrag.orig;
+    const minS = 0.05;
+    const ratio = getTargetAspectRatio();
+
+    if (cropDrag.mode === 'move') {
+      cropRect.x = Math.max(0, Math.min(1 - o.w, o.x + dx));
+      cropRect.y = Math.max(0, Math.min(1 - o.h, o.y + dy));
+      renderCropBox();
+      return;
+    }
+    if (cropDrag.mode === 'new') {
+      let x1 = Math.min(cropDrag.startX, nx), x2 = Math.max(cropDrag.startX, nx);
+      let y1 = Math.min(cropDrag.startY, ny), y2 = Math.max(cropDrag.startY, ny);
+      let w = Math.max(minS, x2 - x1), h = Math.max(minS, y2 - y1);
+      if (ratio) {
+        h = w / ratio;
+        if (y1 + h > 1) { h = 1 - y1; w = h * ratio; }
+      }
+      cropRect = { x: Math.max(0, Math.min(1 - w, x1)), y: Math.max(0, Math.min(1 - h, y1)), w: Math.min(1, w), h: Math.min(1, h) };
+      renderCropBox();
+      return;
+    }
+    let left = o.x, top = o.y, right = o.x + o.w, bottom = o.y + o.h;
+    const m = cropDrag.mode;
+    if (m.includes('w')) left = Math.max(0, Math.min(right - minS, o.x + dx));
+    if (m.includes('e')) right = Math.min(1, Math.max(left + minS, o.x + o.w + dx));
+    if (m.includes('n')) top = Math.max(0, Math.min(bottom - minS, o.y + dy));
+    if (m.includes('s')) bottom = Math.min(1, Math.max(top + minS, o.y + o.h + dy));
+    let w = right - left, h = bottom - top;
+    if (ratio) {
+      if (m === 'n' || m === 's') {
+        w = h * ratio;
+        left = Math.max(0, Math.min(1 - w, o.x + (o.w - w) / 2));
+        if (w > 1) { w = 1; h = w / ratio; }
+      } else {
+        h = w / ratio;
+        if (m.includes('n')) top = Math.max(0, bottom - h);
+        if (top + h > 1) { h = 1 - top; w = h * ratio; if (m.includes('w')) left = right - w; }
+      }
+    }
+    cropRect = { x: Math.max(0, left), y: Math.max(0, top), w: Math.max(minS, Math.min(1 - left, w)), h: Math.max(minS, Math.min(1 - top, h)) };
+    renderCropBox();
+  };
+  const onUp = () => {
+    cropDrag = null;
+    ov.removeEventListener('pointermove', onMove);
+    ov.removeEventListener('pointerup', onUp);
+    ov.removeEventListener('pointercancel', onUp);
+  };
+  ov.addEventListener('pointermove', onMove);
+  ov.addEventListener('pointerup', onUp);
+  ov.addEventListener('pointercancel', onUp);
+}
+
+async function submitCrop(mode) {
+  if (lbEditBusy) return;
+  const it = lbItems[lbIndex];
+  if (!it) return;
+  lbEditBusy = true;
+  const btnC = document.getElementById('crop-btn-copy');
+  const btnR = document.getElementById('crop-btn-replace');
+  if (btnC) btnC.disabled = true;
+  if (btnR) btnR.disabled = true;
+  showLbToast('正在裁剪保存…');
+  try {
+    const resp = await fetch('./api/crop', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        path: it.rel_path,
+        x: cropRect.x, y: cropRect.y, w: cropRect.w, h: cropRect.h,
+        mode
+      })
+    });
+    const d = await resp.json();
+    if (!resp.ok || !d.ok) {
+      showLbToast('裁剪失败：' + (d.error || '未知错误'));
+      return;
+    }
+    const newIt = d.item;
+    newIt._v = Date.now();
+    exitLbEditMode();
+    applyEditedItemResult(mode, it, newIt, `裁剪完成 (${d.width}×${d.height})`);
+  } catch (e) {
+    showLbToast('裁剪请求失败');
+  } finally {
+    lbEditBusy = false;
+    if (btnC) btnC.disabled = false;
+    if (btnR) btnR.disabled = (it.sync_status !== 'none');
+  }
+}
+
+function enterTrimMode() {
+  const it = lbItems[lbIndex];
+  const vid = document.querySelector('#lb-media video');
+  if (!it || it.media_type !== 'video' || !vid) return;
+  lbEditMode = 'trim';
+  const bot = document.getElementById('lb-bot');
+  const trimBar = document.getElementById('lb-trim-bar');
+  if (bot) bot.style.display = 'none';
+  if (trimBar) trimBar.classList.add('show');
+  const repBtn = document.getElementById('trim-btn-replace');
+  if (repBtn) {
+    const canReplace = it.sync_status === 'none';
+    repBtn.disabled = !canReplace;
+    repBtn.title = canReplace ? '替换原视频（原片自动备份至 7 天回收站）' : '已同步视频不支持覆盖，请使用另存为新片段';
+  }
+  updateLbEditBtn();
+
+  const initDur = () => {
+    const dur = (vid.duration && isFinite(vid.duration) && vid.duration > 0) ? vid.duration : 10;
+    trimState.dur = dur;
+    trimState.start = 0;
+    trimState.end = dur;
+    trimState.previewing = false;
+    trimState.vid = vid;
+    const sEl = document.getElementById('trim-start');
+    const eEl = document.getElementById('trim-end');
+    if (sEl && eEl) {
+      sEl.max = dur.toFixed(2); sEl.value = '0';
+      eEl.max = dur.toFixed(2); eEl.value = dur.toFixed(2);
+    }
+    trimState.onTimeUpdate = () => {
+      if (lbEditMode !== 'trim' || !trimState.dur) return;
+      const ph = document.getElementById('trim-playhead');
+      if (ph) ph.style.left = Math.min(100, Math.max(0, (vid.currentTime / trimState.dur) * 100)).toFixed(2) + '%';
+      if (trimState.previewing && vid.currentTime >= trimState.end) {
+        vid.pause();
+        trimState.previewing = false;
+      }
+    };
+    vid.addEventListener('timeupdate', trimState.onTimeUpdate);
+    syncTrimUI();
+  };
+  if (vid.readyState >= 1 && isFinite(vid.duration) && vid.duration > 0) initDur();
+  else vid.addEventListener('loadedmetadata', initDur, { once: true });
+}
+
+function syncTrimUI() {
+  const dur = trimState.dur || 1;
+  const sPct = (trimState.start / dur) * 100;
+  const ePct = (trimState.end / dur) * 100;
+  const sel = document.getElementById('trim-sel');
+  if (sel) { sel.style.left = sPct.toFixed(2) + '%'; sel.style.width = Math.max(0, ePct - sPct).toFixed(2) + '%'; }
+  const lbl = document.getElementById('trim-time-label');
+  if (lbl) {
+    const len = Math.max(0, trimState.end - trimState.start);
+    lbl.textContent = `${fmtTimeSec(trimState.start)} → ${fmtTimeSec(trimState.end)} (共 ${len.toFixed(1)}s)`;
+  }
+}
+
+function onTrimSlider(which) {
+  const sEl = document.getElementById('trim-start');
+  const eEl = document.getElementById('trim-end');
+  if (!sEl || !eEl) return;
+  let sv = parseFloat(sEl.value) || 0;
+  let ev = parseFloat(eEl.value) || trimState.dur;
+  const minGap = Math.min(0.2, trimState.dur * 0.1);
+  if (which === 'start' && sv > ev - minGap) { sv = Math.max(0, ev - minGap); sEl.value = sv.toFixed(2); }
+  if (which === 'end' && ev < sv + minGap) { ev = Math.min(trimState.dur, sv + minGap); eEl.value = ev.toFixed(2); }
+  trimState.start = sv;
+  trimState.end = ev;
+  trimState.previewing = false;
+  syncTrimUI();
+  if (trimState.vid) {
+    try { trimState.vid.currentTime = which === 'start' ? sv : ev; } catch (_) {}
+  }
+}
+
+function setTrimPoint(which) {
+  if (!trimState.vid || !trimState.dur) return;
+  const t = Math.max(0, Math.min(trimState.dur, trimState.vid.currentTime || 0));
+  const sEl = document.getElementById('trim-start');
+  const eEl = document.getElementById('trim-end');
+  if (which === 'start') {
+    trimState.start = Math.min(t, Math.max(0, trimState.end - 0.2));
+    if (sEl) sEl.value = trimState.start.toFixed(2);
+  } else {
+    trimState.end = Math.max(t, Math.min(trimState.dur, trimState.start + 0.2));
+    if (eEl) eEl.value = trimState.end.toFixed(2);
+  }
+  syncTrimUI();
+}
+
+function previewTrimSegment() {
+  if (!trimState.vid) return;
+  trimState.previewing = true;
+  trimState.vid.currentTime = trimState.start;
+  trimState.vid.play().catch(() => {});
+}
+
+async function submitTrim(mode) {
+  if (lbEditBusy) return;
+  const it = lbItems[lbIndex];
+  if (!it) return;
+  if ((trimState.end - trimState.start) < 0.2) {
+    showLbToast('切割片段至少需要 0.2 秒');
+    return;
+  }
+  lbEditBusy = true;
+  const btnC = document.getElementById('trim-btn-copy');
+  const btnR = document.getElementById('trim-btn-replace');
+  if (btnC) btnC.disabled = true;
+  if (btnR) btnR.disabled = true;
+  showLbToast('正在无损极速切割…');
+  try {
+    const resp = await fetch('./api/trim', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        path: it.rel_path,
+        start: trimState.start,
+        end: trimState.end,
+        mode
+      })
+    });
+    const d = await resp.json();
+    if (!resp.ok || !d.ok) {
+      showLbToast('切割失败：' + (d.error || '未知错误'));
+      return;
+    }
+    const newIt = d.item;
+    newIt._v = Date.now();
+    exitLbEditMode();
+    applyEditedItemResult(mode, it, newIt, `切割完成 (${d.duration}s)`);
+  } catch (e) {
+    showLbToast('切割请求失败');
+  } finally {
+    lbEditBusy = false;
+    if (btnC) btnC.disabled = false;
+    if (btnR) btnR.disabled = (it.sync_status !== 'none');
+  }
+}
+
+function applyEditedItemResult(mode, curItem, newItem, summaryText) {
+  lbDirty = true;
+  if (mode === 'replace') {
+    const oldPath = curItem.rel_path;
+    Object.assign(curItem, newItem);
+    const gIt = gItems.find(x => x.rel_path === oldPath);
+    if (gIt) Object.assign(gIt, newItem);
+    refreshLbThumbAt(lbIndex);
+    renderLightbox();
+    fetchStatus();
+    showLbToast(`${summaryText} · 原文件已进回收站`);
+  } else {
+    const insertAt = lbIndex + 1;
+    lbItems.splice(insertAt, 0, newItem);
+    lbUndoStack.forEach(u => { if (u.index >= insertAt) u.index += 1; });
+    const strip = document.getElementById('lb-strip');
+    if (strip) {
+      const el = makeLbThumbEl(newItem);
+      strip.insertBefore(el, strip.children[insertAt] || null);
+    }
+    const gIdx = gItems.findIndex(x => x.rel_path === curItem.rel_path);
+    if (gIdx >= 0) gItems.splice(gIdx + 1, 0, newItem);
+    lbIndex = insertAt;
+    renderLightbox();
+    fetchStatus();
+    showLbToast(`${summaryText} · 已另存为 ${newItem.name}`);
+  }
+}
+
 document.addEventListener('keydown', e => {
   if (lbIndex < 0) return;
+  if (lbEditMode) {
+    if (e.key === 'Escape') { e.preventDefault(); exitLbEditMode(); }
+    else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); exitLbEditMode(); }
+    else if (lbEditMode === 'trim' && e.key === '[') { e.preventDefault(); setTrimPoint('start'); }
+    else if (lbEditMode === 'trim' && e.key === ']') { e.preventDefault(); setTrimPoint('end'); }
+    else if (lbEditMode === 'trim' && e.key === ' ' && trimState.vid) {
+      e.preventDefault();
+      if (trimState.vid.paused) trimState.vid.play().catch(() => {});
+      else trimState.vid.pause();
+    }
+    return;
+  }
   if (e.key === 'Escape') { if (lbFullscreen) { lbFsExitAt = Date.now(); setLbFullscreen(false, true); } else if (Date.now() - lbFsExitAt > 300) { closeLightbox(); } }
+  else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); toggleLbEditMode(); }
   else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleLbFullscreen(); }
   else if (e.key === ' ' && lbItems[lbIndex] && lbItems[lbIndex].is_motion) { e.preventDefault(); toggleLbMotion(); }
   else if ((e.key === 'm' || e.key === 'M') && lbItems[lbIndex] && lbItems[lbIndex].is_motion) { e.preventDefault(); toggleLbMotionMute(); }

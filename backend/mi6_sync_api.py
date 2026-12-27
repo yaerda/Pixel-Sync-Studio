@@ -632,6 +632,12 @@ def review_items(action: str, paths: list[str]) -> dict:
                         common.remove_thumbs_for(thumbs_dir, still_rel, srow[0], srow[1])
                         conn.execute('DELETE FROM media_items WHERE rel_path = ?', (still_rel,))
                         replaced_still = True
+                existing_row = conn.execute(
+                    'SELECT size, mtime_ns FROM media_items WHERE rel_path = ?',
+                    (rel,),
+                ).fetchone()
+                if existing_row:
+                    common.remove_thumbs_for(thumbs_dir, rel, existing_row[0], existing_row[1])
                 try:
                     _move_with_srt(tfull, full)
                     common.cleanup_empty_parents(tfull.parent, trash_root)
@@ -739,3 +745,392 @@ def get_motion_mp4_offset(rel_path: str):
     if off is None:
         return None, None
     return full, off
+
+
+def _unique_sibling(src: Path, tag: str, ext: str | None = None, start_index: int = 1) -> Path:
+    import re as _re
+    stem = _re.sub(r'_MP$', '', src.stem, flags=_re.I)
+    suffix = ext if ext is not None else src.suffix
+    if start_index == 0:
+        cand = src.with_name(f'{stem}_{tag}{suffix}')
+        if not cand.exists():
+            return cand
+        start_index = 2
+    idx = start_index
+    while True:
+        cand = src.with_name(f'{stem}_{tag}{idx}{suffix}')
+        if not cand.exists():
+            return cand
+        idx += 1
+
+
+def _copy_with_srt(src_file: Path, dst_file: Path) -> None:
+    dst_file.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src_file, dst_file)
+    for srt_ext in ('.SRT', '.srt'):
+        src_srt = src_file.with_suffix(srt_ext)
+        if src_srt.is_file():
+            dst_srt = dst_file.with_suffix(srt_ext)
+            shutil.copy2(src_srt, dst_srt)
+
+
+def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str = 'replace') -> dict:
+    if mode not in ('replace', 'copy'):
+        return {'ok': False, 'error': 'invalid mode'}
+    try:
+        fx, fy, fw, fh = float(x), float(y), float(w), float(h)
+    except (TypeError, ValueError):
+        return {'ok': False, 'error': 'invalid crop rect'}
+    if fw <= 0 or fh <= 0:
+        return {'ok': False, 'error': 'empty crop rect'}
+    fx = max(0.0, min(1.0, fx))
+    fy = max(0.0, min(1.0, fy))
+    fw = max(0.0, min(1.0 - fx, fw))
+    fh = max(0.0, min(1.0 - fy, fh))
+
+    cfg = common.load_config()
+    root = Path(cfg['nas_picture_root']).resolve()
+    trash_root = common.get_trash_root(cfg)
+    thumbs_dir = cfg['thumbs_dir']
+    full = (root / rel_path).resolve()
+    try:
+        full.relative_to(root)
+    except ValueError:
+        return {'ok': False, 'error': 'invalid path'}
+    if not full.is_file():
+        return {'ok': False, 'error': 'file not found'}
+
+    now_ts = int(time.time())
+    expire_ts = now_ts + common.TRASH_RETENTION_DAYS * 86400
+    conn = common.open_db(cfg['state_db'])
+    tmp_path = None
+    try:
+        row = conn.execute(
+            """
+            SELECT source_dir, media_type, size, mtime_ns, review_status,
+                   ai_verdict, ai_score, ai_reason, sync_status
+            FROM media_items WHERE rel_path = ?
+            """,
+            (rel_path,),
+        ).fetchone()
+        if not row:
+            return {'ok': False, 'error': 'item not found in database'}
+        sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat = row
+        if mtype != 'image':
+            return {'ok': False, 'error': 'only images can be cropped'}
+        if mode == 'replace' and sstat != 'none':
+            return {'ok': False, 'error': '已同步文件不支持覆盖，请使用「另存为新图」'}
+
+        from PIL import Image, ImageOps
+        orig_stat = full.stat()
+        ext_lower = full.suffix.lower()
+        out_ext = '.png' if ext_lower == '.png' else '.jpg'
+        save_fmt = 'PNG' if out_ext == '.png' else 'JPEG'
+
+        with Image.open(full) as im:
+            exif_obj = im.getexif()
+            icc_profile = im.info.get('icc_profile')
+            im = ImageOps.exif_transpose(im)
+            img_w, img_h = im.size
+            px1 = int(round(fx * img_w))
+            py1 = int(round(fy * img_h))
+            px2 = int(round((fx + fw) * img_w))
+            py2 = int(round((fy + fh) * img_h))
+            px1 = max(0, min(img_w - 1, px1))
+            py1 = max(0, min(img_h - 1, py1))
+            px2 = max(px1 + 1, min(img_w, px2))
+            py2 = max(py1 + 1, min(img_h, py2))
+            if (px2 - px1) < 16 or (py2 - py1) < 16:
+                return {'ok': False, 'error': '裁剪区域过小（至少 16×16 像素）'}
+            cropped = im.crop((px1, py1, px2, py2))
+            if save_fmt == 'JPEG' and cropped.mode not in ('RGB', 'L'):
+                cropped = cropped.convert('RGB')
+            out_w, out_h = cropped.size
+
+            tmp_path = full.with_name(f'.crop_tmp_{os.getpid()}_{int(time.time() * 1000)}{out_ext}')
+            save_kw = {}
+            if save_fmt == 'JPEG':
+                save_kw['quality'] = 94
+                save_kw['subsampling'] = 0
+                save_kw['optimize'] = True
+            if exif_obj:
+                exif_obj[274] = 1
+                try:
+                    save_kw['exif'] = exif_obj.tobytes()
+                except Exception:
+                    pass
+            if icc_profile:
+                save_kw['icc_profile'] = icc_profile
+            cropped.save(tmp_path, format=save_fmt, **save_kw)
+
+        os.utime(tmp_path, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns + 1000))
+
+        if mode == 'replace':
+            tfull = (trash_root / rel_path).resolve()
+            tfull.relative_to(trash_root)
+            _copy_with_srt(full, tfull)
+            import re as _re
+            new_name = _re.sub(r'_MP(?=\.jpe?g$)', '', full.name, flags=_re.I)
+            if out_ext != full.suffix.lower():
+                new_name = Path(new_name).with_suffix(out_ext).name
+            dst_full = full.with_name(new_name) if new_name != full.name else full
+            if dst_full != full and dst_full.exists():
+                dst_full = full
+            os.replace(tmp_path, dst_full)
+            tmp_path = None
+            if dst_full != full and full.exists():
+                full.unlink()
+            new_st = dst_full.stat()
+            new_rel = dst_full.relative_to(root).as_posix()
+            common.remove_thumbs_for(thumbs_dir, rel_path, sz, mt)
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO trash_items(
+                    rel_path, source_dir, media_type, size, mtime_ns,
+                    prev_review_status, ai_verdict, ai_score, ai_reason,
+                    sync_status, deleted_at, expire_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (rel_path, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat, now_ts, expire_ts),
+            )
+            conn.execute(
+                """
+                UPDATE media_items
+                SET rel_path = ?, size = ?, mtime_ns = ?, updated_at = ?
+                WHERE rel_path = ?
+                """,
+                (new_rel, new_st.st_size, new_st.st_mtime_ns, now_ts, rel_path),
+            )
+            conn.commit()
+            return {
+                'ok': True,
+                'mode': 'replace',
+                'old_path': rel_path,
+                'width': out_w,
+                'height': out_h,
+                'item': {
+                    'rel_path': new_rel,
+                    'name': dst_full.name,
+                    'source_dir': sdir,
+                    'media_type': 'image',
+                    'is_motion': False,
+                    'size': new_st.st_size,
+                    'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                    'review_status': rstat,
+                    'ai_verdict': aiv,
+                    'ai_score': ais,
+                    'ai_reason': air,
+                    'sync_status': sstat,
+                },
+            }
+
+        dst_full = _unique_sibling(full, 'crop', ext=out_ext, start_index=0)
+        os.replace(tmp_path, dst_full)
+        tmp_path = None
+        new_st = dst_full.stat()
+        new_rel = dst_full.relative_to(root).as_posix()
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO media_items(
+                rel_path, source_dir, media_type, size, mtime_ns,
+                review_status, ai_verdict, ai_score, ai_reason,
+                sync_status, updated_at
+            ) VALUES (?, ?, 'image', ?, ?, 'raw', NULL, NULL, NULL, 'none', ?)
+            """,
+            (new_rel, sdir, new_st.st_size, new_st.st_mtime_ns, now_ts),
+        )
+        conn.commit()
+        return {
+            'ok': True,
+            'mode': 'copy',
+            'old_path': rel_path,
+            'width': out_w,
+            'height': out_h,
+            'item': {
+                'rel_path': new_rel,
+                'name': dst_full.name,
+                'source_dir': sdir,
+                'media_type': 'image',
+                'is_motion': False,
+                'size': new_st.st_size,
+                'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                'review_status': 'raw',
+                'ai_verdict': None,
+                'ai_score': None,
+                'ai_reason': None,
+                'sync_status': 'none',
+            },
+        }
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        conn.close()
+
+
+def trim_video(rel_path: str, start: float, end: float, mode: str = 'replace') -> dict:
+    if mode not in ('replace', 'copy'):
+        return {'ok': False, 'error': 'invalid mode'}
+    try:
+        t_start = float(start)
+        t_end = float(end)
+    except (TypeError, ValueError):
+        return {'ok': False, 'error': 'invalid trim range'}
+    if t_start < 0 or t_end <= t_start or (t_end - t_start) < 0.2:
+        return {'ok': False, 'error': '切割片段时长至少需要 0.2 秒'}
+
+    cfg = common.load_config()
+    root = Path(cfg['nas_picture_root']).resolve()
+    trash_root = common.get_trash_root(cfg)
+    thumbs_dir = cfg['thumbs_dir']
+    full = (root / rel_path).resolve()
+    try:
+        full.relative_to(root)
+    except ValueError:
+        return {'ok': False, 'error': 'invalid path'}
+    if not full.is_file():
+        return {'ok': False, 'error': 'file not found'}
+
+    now_ts = int(time.time())
+    expire_ts = now_ts + common.TRASH_RETENTION_DAYS * 86400
+    conn = common.open_db(cfg['state_db'])
+    tmp_path = None
+    try:
+        row = conn.execute(
+            """
+            SELECT source_dir, media_type, size, mtime_ns, review_status,
+                   ai_verdict, ai_score, ai_reason, sync_status
+            FROM media_items WHERE rel_path = ?
+            """,
+            (rel_path,),
+        ).fetchone()
+        if not row:
+            return {'ok': False, 'error': 'item not found in database'}
+        sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat = row
+        if mtype != 'video':
+            return {'ok': False, 'error': 'only videos can be trimmed'}
+        if mode == 'replace' and sstat != 'none':
+            return {'ok': False, 'error': '已同步视频不支持覆盖，请使用「另存为新片段」'}
+
+        orig_stat = full.stat()
+        out_ext = full.suffix if full.suffix.lower() in ('.mp4', '.mov', '.m4v') else '.mp4'
+        tmp_path = full.with_name(f'.trim_tmp_{os.getpid()}_{int(time.time() * 1000)}{out_ext}')
+        dur = t_end - t_start
+        cmd = [
+            'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+            '-ss', f'{t_start:.3f}',
+            '-i', str(full),
+            '-t', f'{dur:.3f}',
+            '-map', '0:v:0', '-map', '0:a?',
+            '-c', 'copy',
+            '-movflags', '+faststart',
+            '-map_metadata', '0',
+            '-avoid_negative_ts', 'make_zero',
+            str(tmp_path),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+        if res.returncode != 0 or not tmp_path.is_file() or tmp_path.stat().st_size < 1024:
+            err = (res.stderr or res.stdout or 'ffmpeg trim failed').strip()
+            return {'ok': False, 'error': err[:240]}
+
+        os.utime(tmp_path, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns + 1000))
+
+        if mode == 'replace':
+            tfull = (trash_root / rel_path).resolve()
+            tfull.relative_to(trash_root)
+            _copy_with_srt(full, tfull)
+            os.replace(tmp_path, full)
+            tmp_path = None
+            new_st = full.stat()
+            common.remove_thumbs_for(thumbs_dir, rel_path, sz, mt)
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO trash_items(
+                    rel_path, source_dir, media_type, size, mtime_ns,
+                    prev_review_status, ai_verdict, ai_score, ai_reason,
+                    sync_status, deleted_at, expire_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (rel_path, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat, now_ts, expire_ts),
+            )
+            conn.execute(
+                """
+                UPDATE media_items
+                SET size = ?, mtime_ns = ?, updated_at = ?
+                WHERE rel_path = ?
+                """,
+                (new_st.st_size, new_st.st_mtime_ns, now_ts, rel_path),
+            )
+            conn.commit()
+            return {
+                'ok': True,
+                'mode': 'replace',
+                'old_path': rel_path,
+                'duration': round(dur, 2),
+                'item': {
+                    'rel_path': rel_path,
+                    'name': full.name,
+                    'source_dir': sdir,
+                    'media_type': 'video',
+                    'is_motion': False,
+                    'size': new_st.st_size,
+                    'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                    'review_status': rstat,
+                    'ai_verdict': aiv,
+                    'ai_score': ais,
+                    'ai_reason': air,
+                    'sync_status': sstat,
+                },
+            }
+
+        dst_full = _unique_sibling(full, 'clip', ext=out_ext, start_index=1)
+        os.replace(tmp_path, dst_full)
+        tmp_path = None
+        new_st = dst_full.stat()
+        new_rel = dst_full.relative_to(root).as_posix()
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO media_items(
+                rel_path, source_dir, media_type, size, mtime_ns,
+                review_status, ai_verdict, ai_score, ai_reason,
+                sync_status, updated_at
+            ) VALUES (?, ?, 'video', ?, ?, 'raw', NULL, NULL, NULL, 'none', ?)
+            """,
+            (new_rel, sdir, new_st.st_size, new_st.st_mtime_ns, now_ts),
+        )
+        conn.commit()
+        return {
+            'ok': True,
+            'mode': 'copy',
+            'old_path': rel_path,
+            'duration': round(dur, 2),
+            'item': {
+                'rel_path': new_rel,
+                'name': dst_full.name,
+                'source_dir': sdir,
+                'media_type': 'video',
+                'is_motion': False,
+                'size': new_st.st_size,
+                'mtime': int(new_st.st_mtime_ns // 1_000_000_000),
+                'review_status': 'raw',
+                'ai_verdict': None,
+                'ai_score': None,
+                'ai_reason': None,
+                'sync_status': 'none',
+            },
+        }
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'error': 'ffmpeg 切割超时'}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        conn.close()
