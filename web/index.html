@@ -235,7 +235,12 @@
   .lb.fs .lb-nav { position: absolute; top: 12%; height: 76%; width: clamp(56px, 9vw, 120px); z-index: 4; }
   .lb.fs .lb-nav.prev { left: 4px; }
   .lb.fs .lb-nav.next { right: 4px; }
-  .lb.fs .lb-caption, .lb.fs .lb-bot, .lb.fs .lb-strip { display: none; }
+  .lb.fs .lb-caption, .lb.fs .lb-bot, .lb.fs .lb-strip { display: none !important; }
+  .lb.fs .lb-edit-bar.show {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 8;
+    background: rgba(15,23,42,0.82); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 16px; padding: 10px 16px;
+  }
   .lb-pill.orig { background: rgba(96,165,250,0.22); color: #bfdbfe; border-color: rgba(96,165,250,0.45); }
   @keyframes livePulse {
     0%, 100% { transform: scale(1); opacity: 0.92; }
@@ -1933,7 +1938,7 @@ function exitLbEditMode() {
   const bot = document.getElementById('lb-bot');
   const cropBar = document.getElementById('lb-crop-bar');
   const trimBar = document.getElementById('lb-trim-bar');
-  if (bot) bot.style.display = 'flex';
+  if (bot) bot.style.display = '';
   if (cropBar) cropBar.classList.remove('show');
   if (trimBar) trimBar.classList.remove('show');
   updateLbEditBtn();
