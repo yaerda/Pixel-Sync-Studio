@@ -938,6 +938,19 @@ function updateBatchBtns() {
   document.getElementById('sel-cnt-del').textContent = n;
 }
 
+function syncPagerUI() {
+  const totalPages = Math.max(1, Math.ceil((gTotal || 0) / 48));
+  window.gTotalPages = totalPages;
+  const pgIn = document.getElementById('pg-input');
+  if (pgIn) { pgIn.value = gPage; pgIn.max = totalPages; }
+  const pgInfo = document.getElementById('pg-info');
+  if (pgInfo) pgInfo.textContent = `/ ${totalPages} (${gTotal})`;
+  document.getElementById('pg-first').disabled = gPage <= 1;
+  document.getElementById('pg-prev').disabled = gPage <= 1;
+  document.getElementById('pg-next').disabled = gPage >= totalPages;
+  document.getElementById('pg-last').disabled = gPage >= totalPages;
+}
+
 async function loadGallery() {
   syncFilterUI();
   const r = await fetch(`./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${gPage}&limit=48`, { cache: 'no-store' });
@@ -947,13 +960,7 @@ async function loadGallery() {
   const totalPages = Math.max(1, Math.ceil(gTotal / 48));
   window.gTotalPages = totalPages;
   if (gPage > totalPages) { gPage = totalPages; return loadGallery(); }
-  const pgIn = document.getElementById('pg-input');
-  if (pgIn) { pgIn.value = gPage; pgIn.max = totalPages; }
-  document.getElementById('pg-info').textContent = `/ ${totalPages} (${gTotal})`;
-  document.getElementById('pg-first').disabled = gPage <= 1;
-  document.getElementById('pg-prev').disabled = gPage <= 1;
-  document.getElementById('pg-next').disabled = gPage >= totalPages;
-  document.getElementById('pg-last').disabled = gPage >= totalPages;
+  syncPagerUI();
   syncFilterUI();
   renderGallery();
 }
@@ -1450,6 +1457,8 @@ function openLightbox(idx) {
 }
 function closeLightbox() {
   if (lbEditBusy) return;
+  const lastIdx = lbIndex;
+  const lastItem = lastIdx >= 0 ? lbItems[lastIdx] : null;
   resetLbZoom(false);
   exitLbEditMode();
   lbMotionPlaying = false;
@@ -1463,10 +1472,47 @@ function closeLightbox() {
   lbIndex = -1;
   lbUndoStack = [];
   updateLbUndoBtn();
-  if (lbDirty) {
+
+  let targetTileIdx = -1;
+  if (lastIdx >= 0 && lbItems.length) {
+    const pageOffset = Math.floor(lastIdx / 48);
+    const maxP = Math.max(1, window.gTotalPages || 1);
+    const targetPage = Math.max(1, Math.min(maxP, lbMinPage + pageOffset));
+    const sliceStart = pageOffset * 48;
+    const pageSlice = lbItems.slice(sliceStart, sliceStart + 48);
+    const pageMoved = targetPage !== gPage;
+    if (pageMoved || lbDirty) {
+      if (pageSlice.length) {
+        gItems = pageSlice;
+        if (pageMoved) {
+          gPage = targetPage;
+          saveViewState();
+          selected.clear();
+          updateBatchBtns();
+        }
+        syncPagerUI();
+      }
+      renderGallery();
+      if (lbDirty) fetchStatus();
+      lbDirty = false;
+    }
+    if (lastItem) {
+      targetTileIdx = gItems.findIndex(x => x.rel_path === lastItem.rel_path);
+    }
+  } else if (lbDirty) {
     lbDirty = false;
     renderGallery();
     fetchStatus();
+  }
+
+  if (targetTileIdx >= 0) {
+    const grid = document.getElementById('g-grid');
+    const tile = grid && grid.children[targetTileIdx];
+    if (tile) {
+      requestAnimationFrame(() => {
+        tile.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
   }
 }
 function onLbBackdropClick(e) {
