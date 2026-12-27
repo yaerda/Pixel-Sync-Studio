@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Convert Apple HEIC / Live Photo (.heic + .mov) into Android-9 / Google Photos compatible
-JPEG and Google Motion Photo V2 (*_MP.jpg) files, and inspect embedded Motion Photo MP4 streams.
+"""Convert Apple HEIC / Live Photo (.heic + .mov) and DJI Osmo Pocket 4P Live Photo (.mp4)
+into Android-9 / Google Photos compatible JPEG and Google Motion Photo V2 (*_MP.jpg) files,
+and inspect embedded Motion Photo MP4 streams.
 """
 
+import fcntl
 import json
 import logging
 import os
@@ -18,10 +20,36 @@ LOG = logging.getLogger("heic_motion")
 HEIC_EXTS = {".heic", ".heif"}
 PHOTO_EXTS = {".heic", ".heif", ".jpg", ".jpeg"}
 XMP_HEADER = b"http://ns.adobe.com/xap/1.0/\x00"
+DJI_LIVE_MARKER = b"TPLG_VIDEO_LIVEPHOTO"
+DJI_LOCK_PATH = "/var/lib/pixel-sync-studio/dji_convert.lock"
 
 
-def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
+def _run(cmd: list[str], timeout: int = 180) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=True)
+
+
+def is_dji_live_photo_mp4(mp4_path: Path) -> bool:
+    """Fast header check for DJI Osmo Pocket 4P Live Photo standalone MP4."""
+    if mp4_path.suffix.lower() != ".mp4":
+        return False
+    try:
+        with open(mp4_path, "rb") as f:
+            head = f.read(32768)
+        return DJI_LIVE_MARKER in head
+    except OSError:
+        return False
+
+
+def _parse_dji_capture_datetime(mp4_path: Path) -> str:
+    """Return EXIF DateTime string 'YYYY:MM:DD HH:MM:SS' from DJI filename or mtime."""
+    m = re.search(r"DJI_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})", mp4_path.name)
+    if m:
+        y, mo, d, h, mi, s = m.groups()
+        return f"{y}:{mo}:{d} {h}:{mi}:{s}"
+    try:
+        return time.strftime("%Y:%m:%d %H:%M:%S", time.localtime(mp4_path.stat().st_mtime))
+    except OSError:
+        return time.strftime("%Y:%m:%d %H:%M:%S", time.localtime())
 
 
 def probe_mov_live_photo(mov_path: Path) -> tuple[bool, int]:
@@ -215,6 +243,112 @@ def build_motion_photo(photo_path: Path, mov_path: Path, out_mp_jpg: Path, ts_us
             return False
 
 
+def build_motion_photo_from_dji_mp4(mp4_path: Path, out_mp_jpg: Path, quality: int = 93) -> bool:
+    """Convert a DJI Osmo Pocket 4P Live Photo MP4 into a Google Motion Photo V2 (*_MP.jpg).
+    Extracts the middle frame at native 4K/3K resolution as the primary JPEG (with DJI EXIF)
+    and transcodes the 3s motion clip to 1080p 8-bit H.264 + AAC in a single ffmpeg decode pass.
+    """
+    from PIL import Image
+
+    nb_frames = 91
+    dur = 3.036
+    try:
+        res = _run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=nb_frames:format=duration",
+                "-of", "json", str(mp4_path),
+            ],
+            timeout=20,
+        )
+        info = json.loads(res.stdout.decode("utf-8", "ignore"))
+        fmt_dur = float((info.get("format") or {}).get("duration") or 0.0)
+        if 0.1 < fmt_dur <= 12.0:
+            dur = fmt_dur
+        st0 = (info.get("streams") or [{}])[0]
+        if st0.get("nb_frames") and str(st0["nb_frames"]).isdigit():
+            nb_frames = int(st0["nb_frames"])
+    except Exception:
+        pass
+
+    mid_frame = max(0, min(nb_frames - 1, nb_frames // 2))
+    ts_us = int(round((dur / 2.0) * 1_000_000))
+    scale_vf = "scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))'"
+
+    with tempfile.TemporaryDirectory(prefix="dji_motion_") as td:
+        tdp = Path(td)
+        still_raw = tdp / "still_raw.jpg"
+        still_exif = tdp / "still_exif.jpg"
+        motion_mp4 = tdp / "motion.mp4"
+
+        try:
+            _run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(mp4_path),
+                    "-map", "0:v:0",
+                    "-vf", f"select=eq(n\\,{mid_frame})",
+                    "-fps_mode", "vfr", "-frames:v", "1", "-q:v", "2",
+                    str(still_raw),
+                    "-map", "0:v:0", "-map", "0:a:0?",
+                    "-vf", scale_vf,
+                    "-c:v", "libx264", "-preset", "superfast", "-crf", "24",
+                    "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k",
+                    "-movflags", "+faststart",
+                    str(motion_mp4),
+                ],
+                timeout=300,
+            )
+        except Exception as e:
+            LOG.warning("ffmpeg DJI livephoto conversion failed for %s: %s", mp4_path, e)
+            return False
+
+        if not still_raw.is_file() or still_raw.stat().st_size == 0:
+            LOG.warning("DJI livephoto still frame missing for %s", mp4_path)
+            return False
+        if not motion_mp4.is_file() or motion_mp4.stat().st_size == 0:
+            LOG.warning("DJI livephoto motion mp4 missing for %s", mp4_path)
+            return False
+
+        try:
+            capture_dt = _parse_dji_capture_datetime(mp4_path)
+            with Image.open(still_raw) as im:
+                exif = im.getexif()
+                exif[271] = "DJI"
+                exif[272] = "OsmoPocket4P"
+                exif[306] = capture_dt
+                exif[36867] = capture_dt
+                exif[36868] = capture_dt
+                im.save(still_exif, format="JPEG", quality=quality, subsampling=0, exif=exif.tobytes())
+            jpeg_bytes = still_exif.read_bytes()
+        except Exception as e:
+            LOG.warning("PIL EXIF save failed for %s: %s", mp4_path, e)
+            return False
+
+        mp4_bytes = motion_mp4.read_bytes()
+        xmp = _build_motion_xmp(len(mp4_bytes), ts_us)
+        final_jpeg = _inject_xmp_into_jpeg(jpeg_bytes, xmp)
+
+        out_mp_jpg.parent.mkdir(parents=True, exist_ok=True)
+        tmp_out = out_mp_jpg.with_name(f".{out_mp_jpg.stem}.tmp_{os.getpid()}.jpg")
+        try:
+            with open(tmp_out, "wb") as f:
+                f.write(final_jpeg)
+                f.write(mp4_bytes)
+            st = mp4_path.stat()
+            os.utime(tmp_out, ns=(st.st_atime_ns, st.st_mtime_ns))
+            os.replace(tmp_out, out_mp_jpg)
+            return True
+        except Exception as e:
+            LOG.warning("Failed writing DJI motion photo %s: %s", out_mp_jpg, e)
+            try:
+                tmp_out.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+
+
 def strip_motion_to_still_jpeg(src_path: Path, dst_path: Path) -> bool:
     """Losslessly strip embedded MP4 and MotionPhoto/MicroVideo XMP from a Motion Photo JPEG.
     Preserves all EXIF/GPS/ICC metadata and original mtime.
@@ -377,13 +511,17 @@ def normalize_directory(
     state_db: str | None = None,
     thumbs_dir: str | None = None,
     nas_root: Path | None = None,
+    max_dji_per_run: int | None = None,
 ) -> dict:
-    """Convert Live Photo pairs (.heic/.jpg + .mov -> *_MP.jpg) and standalone .heic -> .jpg."""
-    stats = {"motion_created": 0, "heic_converted": 0, "errors": 0}
+    """Convert Live Photo pairs (.heic/.jpg + .mov -> *_MP.jpg), standalone .heic -> .jpg,
+    and standalone DJI Pocket 4P Live Photo .mp4 -> *_MP.jpg.
+    """
+    stats = {"motion_created": 0, "dji_motion_created": 0, "heic_converted": 0, "errors": 0}
     if not root_dir.is_dir():
         return stats
     now = time.time()
     removed: list[Path] = []
+    dji_candidates: list[Path] = []
 
     for dirpath, _, filenames in os.walk(root_dir):
         dp = Path(dirpath)
@@ -395,6 +533,8 @@ def normalize_directory(
             ext = fp.suffix.lower()
             if ext in PHOTO_EXTS or ext == ".mov":
                 by_stem.setdefault(fp.stem.lower(), {})[ext] = fp
+            elif ext == ".mp4":
+                dji_candidates.append(fp)
 
         for stem_key, files in by_stem.items():
             mov_p = files.get(".mov")
@@ -452,19 +592,83 @@ def normalize_directory(
                 else:
                     stats["errors"] += 1
 
+    # Case 3: Standalone DJI Osmo Pocket 4P Live Photo .mp4 -> *_MP.jpg
+    if dji_candidates:
+        dji_candidates.sort(key=lambda p: p.name)
+        lock_fd = None
+        locked = False
+        try:
+            Path(DJI_LOCK_PATH).parent.mkdir(parents=True, exist_ok=True)
+            lock_fd = open(DJI_LOCK_PATH, "w")
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except BlockingIOError:
+            LOG.info("DJI livephoto converter already running; skipping in this pass")
+        except OSError as e:
+            LOG.warning("Could not acquire DJI lock (%s); continuing unlocked", e)
+            locked = True
+
+        try:
+            if locked:
+                processed_dji = 0
+                for mp4_p in dji_candidates:
+                    if max_dji_per_run is not None and processed_dji >= max_dji_per_run:
+                        break
+                    if not mp4_p.is_file():
+                        continue
+                    try:
+                        st_v = mp4_p.stat()
+                    except OSError:
+                        continue
+                    if (now - st_v.st_mtime) < min_age_seconds:
+                        continue
+                    if not is_dji_live_photo_mp4(mp4_p):
+                        continue
+                    out_mp = mp4_p.parent / f"{mp4_p.stem}_MP.jpg"
+                    if out_mp.exists():
+                        continue
+                    if build_motion_photo_from_dji_mp4(mp4_p, out_mp):
+                        LOG.info("DJI MotionPhoto created: %s -> %s", mp4_p.name, out_mp.name)
+                        d_removed = []
+                        try:
+                            mp4_p.unlink()
+                            d_removed.append(mp4_p)
+                        except OSError:
+                            pass
+                        _sync_db_converted(state_db, nas_root, d_removed, out_mp)
+                        stats["motion_created"] += 1
+                        stats["dji_motion_created"] += 1
+                        processed_dji += 1
+                    else:
+                        stats["errors"] += 1
+        finally:
+            if lock_fd is not None:
+                try:
+                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                try:
+                    lock_fd.close()
+                except OSError:
+                    pass
+
     _cleanup_db_entries(state_db, thumbs_dir, nas_root, removed)
     return stats
 
 
 if __name__ == "__main__":
-    import sys
+    import argparse
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/media/disk10T/nas/picture/iOS")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("target", nargs="?", default="/srv/photos/iOS")
+    ap.add_argument("--max-dji", type=int, default=None)
+    args = ap.parse_args()
     res = normalize_directory(
-        target,
+        Path(args.target),
         min_age_seconds=0,
-        state_db="/media/linux-data/services/mi6-photo-sync/state.db",
-        thumbs_dir="/media/linux-data/services/mi6-photo-sync/thumbs",
-        nas_root=Path("/media/disk10T/nas/picture"),
+        state_db="/var/lib/pixel-sync-studio/state.db",
+        thumbs_dir="/var/lib/pixel-sync-studio/thumbs",
+        nas_root=Path("/srv/photos"),
+        max_dji_per_run=args.max_dji,
     )
     print(json.dumps(res, ensure_ascii=False))

@@ -123,6 +123,7 @@ def index_media_and_thumbs(cfg: dict, conn: sqlite3.Connection, logger: logging.
                 state_db=cfg["state_db"],
                 thumbs_dir=thumbs_dir,
                 nas_root=root,
+                max_dji_per_run=10,
             )
             if st_conv.get("motion_created") or st_conv.get("heic_converted"):
                 log(f"HEIC/Motion normalized in {sub}: {st_conv}")
