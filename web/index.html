@@ -277,6 +277,7 @@
     white-space: nowrap;
   }
   .lb-toast.show { opacity: 1; }
+  .lb-toast.err { background: rgba(153,27,27,0.92); border-color: rgba(252,165,165,0.55); color: #fee2e2; }
   #lb-undo-btn:disabled { opacity: 0.35; cursor: not-allowed; }
   .lb-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
   .lb-pill {
@@ -1149,13 +1150,14 @@ function updateLbUndoBtn() {
   btn.disabled = n === 0;
   btn.title = n > 0 ? `撤销上一步 (Z) · 剩余 ${n} 步` : '暂无可撤销操作 (Z)';
 }
-function showLbToast(msg) {
+function showLbToast(msg, isErr = false) {
   const el = document.getElementById('lb-toast');
   if (!el) return;
   el.textContent = msg;
+  el.classList.toggle('err', !!isErr);
   el.classList.add('show');
   if (lbToastTimer) clearTimeout(lbToastTimer);
-  lbToastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+  lbToastTimer = setTimeout(() => el.classList.remove('show'), isErr ? 4500 : 1800);
 }
 function refreshLbThumbAt(idx) {
   const strip = document.getElementById('lb-strip');
@@ -2130,7 +2132,7 @@ async function submitCrop(mode) {
     });
     const d = await resp.json();
     if (!resp.ok || !d.ok) {
-      showLbToast('裁剪失败：' + (d.error || '未知错误'));
+      showLbToast('裁剪失败：' + (d.error || '未知错误'), true);
       return;
     }
     const newIt = d.item;
@@ -2271,7 +2273,7 @@ async function submitTrim(mode) {
     });
     const d = await resp.json();
     if (!resp.ok || !d.ok) {
-      showLbToast('切割失败：' + (d.error || '未知错误'));
+      showLbToast('切割失败：' + (d.error || '未知错误'), true);
       return;
     }
     const newIt = d.item;
