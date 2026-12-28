@@ -11,6 +11,7 @@ import time
 sys.path.insert(0, '/opt/mi6-photo-sync')
 import mi6_common as common
 import mi6_ai_analyzer as ai_mod
+import heic_motion
 
 
 def _read_live():
@@ -693,8 +694,11 @@ def review_items(action: str, paths: list[str]) -> dict:
                 if existing_row:
                     common.remove_thumbs_for(thumbs_dir, rel, existing_row[0], existing_row[1])
                 try:
-                    _move_with_srt(tfull, full)
-                    common.cleanup_empty_parents(tfull.parent, trash_root)
+                    if tfull.exists():
+                        _move_with_srt(tfull, full)
+                        common.cleanup_empty_parents(tfull.parent, trash_root)
+                    elif not full.is_file():
+                        continue
                 except OSError:
                     continue
                 conn.execute(
@@ -715,7 +719,7 @@ def review_items(action: str, paths: list[str]) -> dict:
                     'name': full.name,
                     'size': sz,
                     'review_status': prev_rstat,
-                    'is_motion': heic_motion.extract_motion_mp4_offset(full) is not None,
+                    'is_motion': (mtype != 'video') and (heic_motion.extract_motion_mp4_offset(full) is not None),
                 })
                 affected += 1
 
