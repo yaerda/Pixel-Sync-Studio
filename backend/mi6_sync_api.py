@@ -1198,6 +1198,342 @@ def trim_video(rel_path: str, start: float, end: float, mode: str = 'replace') -
         conn.close()
 
 
+_META_CACHE: dict[tuple[str, int, int], dict] = {}
+_META_CACHE_MAX = 256
+
+
+def _exif_float(val) -> float | None:
+    if val is None:
+        return None
+    try:
+        if isinstance(val, tuple) and len(val) == 2:
+            num, den = val
+            return float(num) / float(den) if den else None
+        return float(val)
+    except Exception:
+        return None
+
+
+def _fmt_shutter(sec: float | None) -> str | None:
+    if sec is None or sec <= 0:
+        return None
+    if sec >= 1.0:
+        return f'{int(round(sec))}s' if abs(sec - round(sec)) < 0.05 else f'{sec:.1f}s'
+    inv = round(1.0 / sec)
+    if inv >= 2:
+        return f'1/{inv}s'
+    return f'{sec:.2f}s'
+
+
+def _fmt_exif_dt(s) -> str | None:
+    if not s:
+        return None
+    txt = str(s).strip().replace('\x00', '')
+    if len(txt) >= 19 and txt[4] == ':' and txt[7] == ':':
+        return txt[:4] + '-' + txt[5:7] + '-' + txt[8:19]
+    return txt[:32]
+
+
+def _parse_gps_ifd(gps: dict) -> dict | None:
+    if not gps:
+        return None
+
+    def _dms_to_deg(vals):
+        if not vals or len(vals) < 3:
+            return None
+        d = _exif_float(vals[0])
+        m = _exif_float(vals[1])
+        s = _exif_float(vals[2])
+        if d is None or m is None or s is None:
+            return None
+        return d + m / 60.0 + s / 3600.0
+
+    lat = _dms_to_deg(gps.get(2))
+    lon = _dms_to_deg(gps.get(4))
+    if lat is None or lon is None:
+        return None
+    lat_ref = str(gps.get(1) or 'N').strip().upper()
+    lon_ref = str(gps.get(3) or 'E').strip().upper()
+    if lat_ref == 'S':
+        lat = -abs(lat)
+    if lon_ref == 'W':
+        lon = -abs(lon)
+    out = {
+        'lat': round(lat, 6),
+        'lon': round(lon, 6),
+        'text': f'{abs(lat):.4f}°{"N" if lat >= 0 else "S"}, {abs(lon):.4f}°{"E" if lon >= 0 else "W"}',
+    }
+    alt = _exif_float(gps.get(6))
+    if alt is not None:
+        alt_ref = gps.get(5)
+        if alt_ref in (1, b'\x01'):
+            alt = -abs(alt)
+        out['alt'] = f'{round(alt)} m'
+    return out
+
+
+def _extract_exif_fields(ex) -> dict:
+    info: dict = {}
+    if not ex:
+        return info
+
+    def _clean(v):
+        if v is None:
+            return None
+        s = str(v).replace('\x00', '').strip()
+        return s or None
+
+    make = _clean(ex.get(271))
+    model = _clean(ex.get(272))
+    software = _clean(ex.get(305))
+    dt = _fmt_exif_dt(ex.get(306))
+    orientation = ex.get(274)
+    if make:
+        info['make'] = make
+    if model:
+        info['model'] = model
+    if software:
+        info['software'] = software
+    if dt:
+        info['taken_at'] = dt
+    if isinstance(orientation, int):
+        info['orientation'] = orientation
+
+    try:
+        ifd = ex.get_ifd(0x8769) or {}
+    except Exception:
+        ifd = {}
+
+    dt_orig = _fmt_exif_dt(ifd.get(36867) or ifd.get(36868))
+    if dt_orig:
+        info['taken_at'] = dt_orig
+
+    lens = _clean(ifd.get(42036))
+    if lens:
+        info['lens'] = lens
+
+    fnum = _exif_float(ifd.get(33437))
+    if fnum and fnum > 0:
+        info['aperture'] = f'f/{fnum:.1f}'.replace('.0', '') if abs(fnum - round(fnum, 1)) < 0.04 else f'f/{fnum:.2f}'.rstrip('0').rstrip('.')
+
+    exp = _exif_float(ifd.get(33434))
+    shutter = _fmt_shutter(exp)
+    if shutter:
+        info['shutter'] = shutter
+
+    iso = ifd.get(34855) or ifd.get(34867)
+    if isinstance(iso, (list, tuple)) and iso:
+        iso = iso[0]
+    if isinstance(iso, (int, float)) and iso > 0:
+        info['iso'] = f'ISO {int(iso)}'
+
+    fl = _exif_float(ifd.get(37386))
+    if fl and fl > 0:
+        info['focal_length'] = f'{fl:.1f}mm'.replace('.0mm', 'mm')
+    fl35 = _exif_float(ifd.get(41989))
+    if fl35 and fl35 > 0:
+        info['focal_35mm'] = f'{int(round(fl35))}mm'
+
+    ev = _exif_float(ifd.get(37380))
+    if ev is not None:
+        if abs(ev) < 0.01:
+            info['ev'] = '0 EV'
+        else:
+            info['ev'] = f'{ev:+.1f} EV'.replace('.0 EV', ' EV')
+
+    wb = ifd.get(41987)
+    if wb == 0:
+        info['white_balance'] = '自动'
+    elif wb == 1:
+        info['white_balance'] = '手动'
+
+    meter_map = {1: '平均', 2: '中央重点', 3: '点测光', 4: '多点', 5: '评价/矩阵', 6: '局部'}
+    mm = ifd.get(37383)
+    if mm in meter_map:
+        info['metering'] = meter_map[mm]
+
+    prog_map = {1: '手动 (M)', 2: '程序自动 (P)', 3: '光圈优先 (A)', 4: '快门优先 (S)', 5: '创意', 6: '运动', 7: '人像', 8: '风景'}
+    ep = ifd.get(34850)
+    if ep in prog_map:
+        info['exposure_program'] = prog_map[ep]
+
+    fl_tag = ifd.get(37385)
+    if isinstance(fl_tag, int):
+        info['flash'] = '开启' if (fl_tag & 1) else '未闪光'
+
+    cs = ifd.get(40961)
+    if cs == 1:
+        info['color_space'] = 'sRGB'
+    elif cs == 65535:
+        info['color_space'] = '广色域 / Display P3'
+
+    try:
+        gps_ifd = ex.get_ifd(0x8825) or {}
+    except Exception:
+        gps_ifd = {}
+    gps = _parse_gps_ifd(gps_ifd)
+    if gps:
+        info['gps'] = gps
+
+    return info
+
+
+def get_media_meta(rel_path: str) -> dict:
+    _, full = resolve_safe_media(rel_path)
+    if not full or not full.is_file():
+        return {'ok': False, 'error': 'file not found'}
+
+    st = full.stat()
+    cache_key = (rel_path, st.st_mtime_ns, st.st_size)
+    cached = _META_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    ext = full.suffix.lower()
+    is_vid = ext in {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.webm', '.3gp', '.mts', '.ts'}
+    meta: dict = {
+        'ok': True,
+        'rel_path': rel_path,
+        'name': full.name,
+        'ext': ext.lstrip('.').upper() or 'FILE',
+        'size': st.st_size,
+        'mtime': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(st.st_mtime)),
+        'media_type': 'video' if is_vid else 'image',
+    }
+
+    if is_vid:
+        try:
+            out = subprocess.check_output(
+                ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', str(full)],
+                timeout=6,
+            ).decode('utf-8', 'ignore')
+            d = json.loads(out)
+            fmt = d.get('format') or {}
+            tags = fmt.get('tags') or {}
+            dur = _exif_float(fmt.get('duration'))
+            if dur and dur > 0:
+                meta['duration'] = round(dur, 2)
+                mins, secs = divmod(dur, 60)
+                meta['duration_text'] = f'{int(mins)}:{secs:04.1f}' if mins >= 1 else f'{secs:.1f}s'
+            br = _exif_float(fmt.get('bit_rate'))
+            if br and br > 0:
+                meta['bitrate'] = f'{br / 1_000_000:.1f} Mbps' if br >= 1_000_000 else f'{int(br / 1000)} kbps'
+            ct = tags.get('creation_time') or tags.get('com.apple.quicktime.creationdate')
+            if ct:
+                meta['taken_at'] = str(ct).replace('T', ' ')[:19]
+            for k in ('com.apple.quicktime.make', 'make'):
+                if tags.get(k):
+                    meta['make'] = str(tags[k]).strip()
+                    break
+            for k in ('com.apple.quicktime.model', 'model'):
+                if tags.get(k):
+                    meta['model'] = str(tags[k]).strip()
+                    break
+            enc = tags.get('encoder') or tags.get('com.apple.quicktime.software')
+            if enc:
+                meta['software'] = str(enc).strip()
+
+            for s in d.get('streams') or []:
+                ctype = s.get('codec_type')
+                if ctype == 'video' and 'video_codec' not in meta:
+                    w, h = s.get('width'), s.get('height')
+                    rot = None
+                    for sd in s.get('side_data_list') or []:
+                        if 'rotation' in sd:
+                            rot = abs(int(sd['rotation']))
+                    if w and h:
+                        if rot in (90, 270):
+                            w, h = h, w
+                        meta['width'] = int(w)
+                        meta['height'] = int(h)
+                    cname = (s.get('codec_name') or '').upper()
+                    codec_map = {'HEVC': 'H.265 / HEVC', 'H264': 'H.264 / AVC', 'AV1': 'AV1', 'VP9': 'VP9'}
+                    meta['video_codec'] = codec_map.get(cname, cname or None)
+                    fps_raw = s.get('avg_frame_rate') or s.get('r_frame_rate') or ''
+                    if '/' in fps_raw:
+                        a, b = fps_raw.split('/', 1)
+                        try:
+                            fv = float(a) / float(b) if float(b) else 0
+                            if 1 <= fv <= 480:
+                                meta['fps'] = f'{round(fv)} fps' if abs(fv - round(fv)) < 0.08 else f'{fv:.2f} fps'
+                        except Exception:
+                            pass
+                    if s.get('pix_fmt'):
+                        meta['color_space'] = s.get('pix_fmt')
+                    s_tags = s.get('tags') or {}
+                    if 'taken_at' not in meta and s_tags.get('creation_time'):
+                        meta['taken_at'] = str(s_tags['creation_time']).replace('T', ' ')[:19]
+                elif ctype == 'audio' and 'audio_codec' not in meta:
+                    ac = (s.get('codec_name') or '').upper()
+                    ch = s.get('channels')
+                    sr = s.get('sample_rate')
+                    parts = [ac] if ac else []
+                    if ch:
+                        parts.append(f'{ch}ch')
+                    if sr:
+                        try:
+                            parts.append(f'{int(sr)/1000:.1f}kHz'.replace('.0kHz', 'kHz'))
+                        except Exception:
+                            pass
+                    if parts:
+                        meta['audio_codec'] = ' · '.join(parts)
+        except Exception:
+            pass
+    else:
+        if ext in ('.heic', '.heif', '.avif'):
+            try:
+                head = full.read_bytes()[:512 * 1024]
+                from PIL import Image
+                for marker in (b'Exif\x00\x00MM\x00\x2a', b'Exif\x00\x00II\x2a\x00'):
+                    idx = head.find(marker)
+                    if idx >= 0:
+                        ex = Image.Exif()
+                        ex.load(head[idx:])
+                        meta.update(_extract_exif_fields(ex))
+                        break
+            except Exception:
+                pass
+            try:
+                out = subprocess.check_output(['heif-info', str(full)], timeout=4, stderr=subprocess.DEVNULL).decode('utf-8', 'ignore')
+                import re
+                m = re.search(r'image:\s*(\d+)x(\d+).*primary', out)
+                if not m:
+                    m = re.search(r'image:\s*(\d+)x(\d+)', out)
+                if m:
+                    meta['width'] = int(m.group(1))
+                    meta['height'] = int(m.group(2))
+                bm = re.search(r'bit depth:\s*(\d+)', out)
+                if bm:
+                    meta['bit_depth'] = f'{bm.group(1)}-bit'
+            except Exception:
+                pass
+        else:
+            try:
+                from PIL import Image
+                with Image.open(full) as im:
+                    w, h = im.size
+                    ex = im.getexif()
+                    ex_fields = _extract_exif_fields(ex)
+                    if ex_fields.get('orientation') in (5, 6, 7, 8):
+                        w, h = h, w
+                    meta['width'] = int(w)
+                    meta['height'] = int(h)
+                    if im.format:
+                        meta['format'] = im.format
+                    meta.update(ex_fields)
+            except Exception:
+                pass
+
+        if meta.get('width') and meta.get('height'):
+            mp = (meta['width'] * meta['height']) / 1_000_000.0
+            meta['megapixels'] = f'{mp:.1f} MP' if mp >= 1 else f'{mp:.2f} MP'
+
+    if len(_META_CACHE) >= _META_CACHE_MAX:
+        _META_CACHE.clear()
+    _META_CACHE[cache_key] = meta
+    return meta
+
+
 def get_random_bg() -> dict:
     cfg = common.load_config()
     conn = common.open_db(cfg['state_db'])

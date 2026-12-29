@@ -127,6 +127,10 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
         if path_only == "/api/random-bg":
             self._send_json(mi6_sync_api.get_random_bg(), head_only=head_only)
             return
+        if path_only == "/api/meta":
+            rel = qs.get("path", [""])[0]
+            self._send_json(mi6_sync_api.get_media_meta(rel), head_only=head_only)
+            return
         if path_only == "/api/items":
             sdir = qs.get("dir", ["ALL"])[0]
             filt = qs.get("filter", ["raw"])[0]

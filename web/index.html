@@ -255,12 +255,13 @@
   }
   .lb.fs .lb-top > * { pointer-events: auto; }
   .lb.fs .lb-stage { padding: 0; gap: 0; width: 100vw; height: 100vh; }
+  .lb.fs .lb-canvas { width: 100vw; height: 100vh; gap: 0; }
   .lb.fs #lb-media { max-width: 100vw; width: 100%; height: 100%; }
   .lb.fs .lb-stage img, .lb.fs .lb-stage video { max-width: 100vw; max-height: 100vh; border-radius: 0; }
   .lb.fs .lb-nav { position: absolute; top: 12%; height: 76%; width: clamp(56px, 9vw, 120px); z-index: 4; }
   .lb.fs .lb-nav.prev { left: 4px; }
   .lb.fs .lb-nav.next { right: 4px; }
-  .lb.fs .lb-caption, .lb.fs .lb-bot, .lb.fs .lb-strip { display: none !important; }
+  .lb.fs .lb-caption, .lb.fs .lb-bot, .lb.fs .lb-strip, .lb.fs .lb-info-panel { display: none !important; }
   .lb.fs .lb-edit-bar.show {
     position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 8;
     background: rgba(15,23,42,0.82); backdrop-filter: blur(10px);
@@ -334,10 +335,48 @@
   .lb-thumb-tag.ai-keep { background: rgba(34,197,94,0.85); }
   .lb-thumb-tag.ai-reject { background: rgba(244,63,94,0.9); }
   .lb-meta { font-size: 12px; font-family: ui-monospace, monospace; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 16px; position: relative; cursor: zoom-out; overflow: hidden; }
+  .lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 18px; position: relative; cursor: zoom-out; overflow: hidden; }
+  .lb-canvas { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; position: relative; }
   #lb-media {
     position: relative; display: flex; align-items: center; justify-content: center;
-    max-width: calc(100% - 220px); max-height: 100%; height: 100%; min-width: 0; pointer-events: none;
+    max-width: calc(100% - 140px); max-height: 100%; height: 100%; min-width: 0; pointer-events: none;
+  }
+  .lb-info-panel {
+    flex: 0 0 284px; width: 284px; max-height: calc(100% - 8px); align-self: center;
+    background: rgba(34, 38, 46, 0.78);
+    backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.08);
+    color: #e2e8f0; padding: 14px; overflow-y: auto; cursor: default;
+    display: flex; flex-direction: column; gap: 12px; text-align: left;
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.2) transparent;
+  }
+  .lb-info-panel::-webkit-scrollbar { width: 5px; }
+  .lb-info-panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 99px; }
+  .lbi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.09); }
+  .lbi-title { font-size: 13px; font-weight: 700; color: #f8fafc; word-break: break-all; line-height: 1.35; }
+  .lbi-ext {
+    flex: 0 0 auto; font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+    padding: 2px 7px; border-radius: 6px;
+    background: rgba(255,255,255,0.1); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.12);
+  }
+  .lbi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .lbi-stat {
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 7px 9px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .lbi-stat-k { font-size: 10px; color: #94a3b8; letter-spacing: 0.02em; }
+  .lbi-stat-v { font-size: 13px; font-weight: 700; color: #f8fafc; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lbi-sec { display: flex; flex-direction: column; gap: 6px; }
+  .lbi-sec-t { font-size: 10px; font-weight: 700; color: #94a3b8; letter-spacing: 0.06em; text-transform: uppercase; }
+  .lbi-rows { display: flex; flex-direction: column; gap: 5px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 8px 10px; }
+  .lbi-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 1.4; }
+  .lbi-k { color: #94a3b8; flex: 0 0 auto; white-space: nowrap; }
+  .lbi-v { color: #f1f5f9; font-weight: 500; text-align: right; word-break: break-word; font-variant-numeric: tabular-nums; }
+  .lbi-v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .lbi-loading { font-size: 11px; color: #94a3b8; text-align: center; padding: 6px 0; }
+  @media (max-width: 900px) {
+    .lb-info-panel { display: none !important; }
   }
   #lb-media.loading {
     min-width: min(62vw, 760px); min-height: min(56vh, 520px);
@@ -364,7 +403,7 @@
   .lb-zoom-pill:hover { background: rgba(30,41,59,0.95); }
   .lb-zoom-pill.show { display: inline-flex; }
   .lb-nav {
-    flex: 0 0 clamp(84px, 15vw, 210px); height: 80%;
+    flex: 0 0 clamp(60px, 8vw, 130px); height: 80%;
     border: none; background: transparent; border-radius: 18px;
     color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center;
     padding: 0; outline: none; transition: background .18s;
@@ -774,22 +813,25 @@
     </div>
   </div>
   <div class="lb-stage" id="lb-stage" onclick="onLbBackdropClick(event)">
-    <button class="lb-nav prev" aria-label="上一张" onclick="event.stopPropagation();lbStep(-1)">
-      <span class="lb-nav-ico"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></span>
-    </button>
-    <div id="lb-media" onclick="onLbBackdropClick(event)"></div>
-    <button class="lb-nav next" aria-label="下一张" onclick="event.stopPropagation();lbStep(1)">
-      <span class="lb-nav-ico"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
-    </button>
-    <button class="lb-zoom-pill" id="lb-zoom-pill" title="点击或按 0 / Esc 还原 1×" onclick="event.stopPropagation();resetLbZoom(true)"></button>
-    <div class="lb-busy-overlay" id="lb-busy" onclick="event.stopPropagation()">
-      <div class="lb-busy-card">
-        <div class="lb-spin"></div>
-        <div class="lb-busy-title" id="lb-busy-title">正在处理…</div>
-        <div class="lb-busy-sub" id="lb-busy-sub">已耗时 0.0s</div>
-        <div class="lb-busy-track"><div class="lb-busy-bar"></div></div>
+    <div class="lb-canvas" id="lb-canvas" onclick="onLbBackdropClick(event)">
+      <button class="lb-nav prev" aria-label="上一张" onclick="event.stopPropagation();lbStep(-1)">
+        <span class="lb-nav-ico"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></span>
+      </button>
+      <div id="lb-media" onclick="onLbBackdropClick(event)"></div>
+      <button class="lb-nav next" aria-label="下一张" onclick="event.stopPropagation();lbStep(1)">
+        <span class="lb-nav-ico"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+      </button>
+      <button class="lb-zoom-pill" id="lb-zoom-pill" title="点击或按 0 / Esc 还原 1×" onclick="event.stopPropagation();resetLbZoom(true)"></button>
+      <div class="lb-busy-overlay" id="lb-busy" onclick="event.stopPropagation()">
+        <div class="lb-busy-card">
+          <div class="lb-spin"></div>
+          <div class="lb-busy-title" id="lb-busy-title">正在处理…</div>
+          <div class="lb-busy-sub" id="lb-busy-sub">已耗时 0.0s</div>
+          <div class="lb-busy-track"><div class="lb-busy-bar"></div></div>
+        </div>
       </div>
     </div>
+    <aside class="lb-info-panel" id="lb-info-panel" onclick="event.stopPropagation()"></aside>
   </div>
   <div class="lb-caption" id="lb-meta" onclick="if(event.target===this)closeLightbox()"></div>
   <div class="lb-bot" id="lb-bot" onclick="if(event.target===this)closeLightbox()">
@@ -1383,7 +1425,7 @@ function setLbFullscreen(on, useNative = true) {
   }
   if (lbIndex >= 0) {
     if (lbFullscreen) upgradeLbImgToOriginal();
-    else { lbOrigState = ''; updateLbCaption(); }
+    else { lbOrigState = ''; updateLbCaption(); loadLbMeta(lbItems[lbIndex], lbRenderToken); }
     requestAnimationFrame(positionLbLiveBadge);
   }
 }
@@ -1547,7 +1589,7 @@ function closeLightbox() {
 function onLbBackdropClick(e) {
   if (lbEditMode || lbZoom.justPanned) return;
   if (lbZoom.scale > 1.01) { resetLbZoom(true); return; }
-  if (e.target.id === 'lb-stage' || e.target.id === 'lb-media') {
+  if (e.target.id === 'lb-stage' || e.target.id === 'lb-canvas' || e.target.id === 'lb-media') {
     onLbCloseClick();
   }
 }
@@ -1848,6 +1890,117 @@ function renderLightbox() {
   }
   syncLbStripActive();
   preloadLbNeighbors();
+  loadLbMeta(it, tok);
+}
+
+const lbMetaCache = new Map();
+
+function renderLbInfoPanel(it, meta, loading) {
+  const panel = document.getElementById('lb-info-panel');
+  if (!panel || !it) return;
+  const m = meta || {};
+  const ext = m.ext || (it.name && it.name.includes('.') ? it.name.split('.').pop().toUpperCase() : 'FILE');
+  const tagText = it.is_motion ? `${ext} · LIVE` : ext;
+
+  const stats = [];
+  if (it.media_type === 'video') {
+    if (m.width && m.height) stats.push(['分辨率', `${m.width}×${m.height}`]);
+    if (m.fps) stats.push(['帧率', m.fps]);
+    if (m.duration_text) stats.push(['时长', m.duration_text]);
+    if (m.bitrate) stats.push(['码率', m.bitrate]);
+  } else {
+    const fl = m.focal_35mm ? `${m.focal_35mm}${m.focal_length && m.focal_length !== m.focal_35mm ? ` (${m.focal_length})` : ''}` : m.focal_length;
+    if (fl) stats.push(['焦距', fl]);
+    if (m.aperture) stats.push(['光圈', m.aperture]);
+    if (m.shutter) stats.push(['快门', m.shutter]);
+    if (m.iso) stats.push(['感光度', m.iso]);
+  }
+
+  const rowHtml = (k, v, mono = false) =>
+    `<div class="lbi-row"><span class="lbi-k">${esc(k)}</span><span class="lbi-v${mono ? ' mono' : ''}">${esc(String(v))}</span></div>`;
+
+  const secHtml = (title, rows) => {
+    if (!rows.length) return '';
+    return `<div class="lbi-sec"><div class="lbi-sec-t">${esc(title)}</div><div class="lbi-rows">${rows.join('')}</div></div>`;
+  };
+
+  const camRows = [];
+  const camName = [m.make, m.model].filter(Boolean).join(' ').replace(/^(\S+)\s+\1\b/i, '$1');
+  if (camName) camRows.push(rowHtml('设备', camName));
+  if (m.lens) camRows.push(rowHtml('镜头', m.lens));
+  if (m.software) camRows.push(rowHtml('软件', m.software));
+
+  const detailRows = [];
+  if (m.taken_at) detailRows.push(rowHtml('拍摄时间', m.taken_at, true));
+  if (m.width && m.height) {
+    const dim = `${m.width} × ${m.height}` + (m.megapixels ? ` (${m.megapixels})` : '');
+    detailRows.push(rowHtml('尺寸', dim, true));
+  }
+  detailRows.push(rowHtml('文件大小', fmtBytes(m.size || it.size), true));
+  if (m.video_codec) detailRows.push(rowHtml('视频编码', m.video_codec));
+  if (m.audio_codec) detailRows.push(rowHtml('音频', m.audio_codec));
+  if (m.ev) detailRows.push(rowHtml('曝光补偿', m.ev));
+  if (m.exposure_program) detailRows.push(rowHtml('曝光模式', m.exposure_program));
+  if (m.metering) detailRows.push(rowHtml('测光', m.metering));
+  if (m.white_balance) detailRows.push(rowHtml('白平衡', m.white_balance));
+  if (m.flash) detailRows.push(rowHtml('闪光灯', m.flash));
+  if (m.color_space) detailRows.push(rowHtml('色彩', m.bit_depth ? `${m.color_space} · ${m.bit_depth}` : m.color_space));
+  else if (m.bit_depth) detailRows.push(rowHtml('位深', m.bit_depth));
+  if (m.gps && m.gps.text) {
+    detailRows.push(rowHtml('位置', m.gps.alt ? `${m.gps.text} (${m.gps.alt})` : m.gps.text, true));
+  }
+
+  const fileRows = [];
+  const dirPath = it.rel_path && it.rel_path.includes('/') ? it.rel_path.slice(0, it.rel_path.lastIndexOf('/')) : (it.source_dir || '/');
+  fileRows.push(rowHtml('目录', dirPath, true));
+  if (m.mtime && m.mtime !== m.taken_at) fileRows.push(rowHtml('修改时间', m.mtime, true));
+  const stLabel = (gFilter === 'trash' || it.review_status === 'trashed') ? '回收站'
+    : it.sync_status === 'cleaned' ? '已云端同步'
+    : it.sync_status === 'pushed' ? '已推米6 · 待备份'
+    : it.review_status === 'approved' ? '已通过 · 待推米6' : '待审核';
+  fileRows.push(rowHtml('状态', stLabel));
+  if (it.ai_score != null) {
+    const vTxt = it.ai_verdict === 'keep' ? '建议留' : it.ai_verdict === 'reject' ? '建议删' : '';
+    fileRows.push(rowHtml('AI 评分', `${Number(it.ai_score).toFixed(1)}${vTxt ? ' · ' + vTxt : ''}`));
+  }
+  if (it.ai_reason) fileRows.push(rowHtml('AI 评语', it.ai_reason));
+
+  const gridHtml = stats.length
+    ? `<div class="lbi-grid">${stats.map(([k, v]) => `<div class="lbi-stat"><span class="lbi-stat-k">${esc(k)}</span><span class="lbi-stat-v" title="${esc(v)}">${esc(v)}</span></div>`).join('')}</div>`
+    : '';
+
+  panel.innerHTML =
+    `<div class="lbi-head"><div class="lbi-title">${esc(it.name)}</div><span class="lbi-ext">${esc(tagText)}</span></div>` +
+    gridHtml +
+    secHtml('设备与镜头', camRows) +
+    secHtml(it.media_type === 'video' ? '视频参数' : '拍摄参数', detailRows) +
+    secHtml('文件与同步', fileRows) +
+    (loading ? '<div class="lbi-loading">正在读取 EXIF 参数…</div>' : '');
+}
+
+async function loadLbMeta(it, tok) {
+  if (!it || lbFullscreen) return;
+  const key = `${it.rel_path}:${it.mtime_ns || ''}:${it.size || 0}:${it._v || 0}`;
+  const cached = lbMetaCache.get(key);
+  if (cached) {
+    renderLbInfoPanel(it, cached, false);
+    return;
+  }
+  renderLbInfoPanel(it, null, true);
+  try {
+    const vq = it._v ? `&v=${it._v}` : '';
+    const r = await fetch(`./api/meta?path=${encodeURIComponent(it.rel_path)}${vq}`, { cache: 'no-store' });
+    const d = await r.json();
+    if (d && d.ok) {
+      if (lbMetaCache.size > 200) lbMetaCache.clear();
+      lbMetaCache.set(key, d);
+    }
+    if (tok !== lbRenderToken || lbIndex < 0) return;
+    renderLbInfoPanel(it, d && d.ok ? d : null, false);
+  } catch (_) {
+    if (tok !== lbRenderToken || lbIndex < 0) return;
+    renderLbInfoPanel(it, null, false);
+  }
 }
 async function lbAction(action) {
   const it = lbItems[lbIndex];
