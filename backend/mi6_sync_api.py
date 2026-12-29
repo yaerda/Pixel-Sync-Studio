@@ -13,6 +13,25 @@ import mi6_common as common
 import mi6_ai_analyzer as ai_mod
 import heic_motion
 
+_FAV_COL_READY = False
+
+
+def _ensure_favorite_column(cfg: dict) -> None:
+    global _FAV_COL_READY
+    if _FAV_COL_READY:
+        return
+    conn = common.open_db(cfg['state_db'])
+    try:
+        cols = {r[1] for r in conn.execute('PRAGMA table_info(media_items)').fetchall()}
+        if 'favorite' not in cols:
+            conn.execute('ALTER TABLE media_items ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0')
+            conn.commit()
+        _FAV_COL_READY = True
+    except Exception:
+        pass
+    finally:
+        conn.close()
+
 
 def _read_live():
     try:
@@ -147,6 +166,11 @@ def get_status():
                     summary['trash']['bytes'] = int(trow[1] or 0)
             except sqlite3.OperationalError:
                 pass
+            try:
+                frow = conn.execute('SELECT COUNT(*) FROM media_items WHERE COALESCE(favorite, 0) = 1').fetchone()
+                summary['favorite'] = {'count': int(frow[0] or 0) if frow else 0}
+            except sqlite3.OperationalError:
+                summary['favorite'] = {'count': 0}
         finally:
             conn.close()
 
@@ -288,6 +312,7 @@ def list_items(
     after_path: str | None = None,
 ):
     cfg = common.load_config()
+    _ensure_favorite_column(cfg)
     page = max(1, page)
     limit = max(1, min(120, limit))
     offset = (page - 1) * limit
@@ -371,6 +396,8 @@ def list_items(
         where.append("review_status = 'approved' AND sync_status = 'none'")
     elif filt == 'synced':
         where.append("sync_status IN ('pushed', 'cleaned')")
+    elif filt == 'favorite':
+        where.append("COALESCE(favorite, 0) = 1")
 
     where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
     conn = common.open_db(cfg['state_db'], readonly=True)
@@ -389,7 +416,8 @@ def list_items(
             rows = conn.execute(
                 f"""
                 SELECT rel_path, source_dir, media_type, size, mtime_ns,
-                       review_status, ai_verdict, ai_score, ai_reason, sync_status
+                       review_status, ai_verdict, ai_score, ai_reason, sync_status,
+                       COALESCE(favorite, 0)
                 FROM media_items
                 {c_sql}
                 ORDER BY mtime_ns DESC, rel_path DESC
@@ -410,7 +438,8 @@ def list_items(
             rows = conn.execute(
                 f"""
                 SELECT rel_path, source_dir, media_type, size, mtime_ns,
-                       review_status, ai_verdict, ai_score, ai_reason, sync_status
+                       review_status, ai_verdict, ai_score, ai_reason, sync_status,
+                       COALESCE(favorite, 0)
                 FROM media_items
                 {c_sql}
                 ORDER BY mtime_ns ASC, rel_path ASC
@@ -423,7 +452,8 @@ def list_items(
             rows = conn.execute(
                 f"""
                 SELECT rel_path, source_dir, media_type, size, mtime_ns,
-                       review_status, ai_verdict, ai_score, ai_reason, sync_status
+                       review_status, ai_verdict, ai_score, ai_reason, sync_status,
+                       COALESCE(favorite, 0)
                 FROM media_items
                 {where_sql}
                 ORDER BY mtime_ns DESC, rel_path DESC
@@ -435,7 +465,7 @@ def list_items(
         conn.close()
 
     items = []
-    for rel, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat in rows:
+    for rel, sdir, mtype, sz, mt, rstat, aiv, ais, air, sstat, fav in rows:
         items.append({
             'rel_path': rel,
             'name': os.path.basename(rel),
@@ -450,6 +480,7 @@ def list_items(
             'ai_score': ais,
             'ai_reason': air,
             'sync_status': sstat,
+            'favorite': bool(fav),
         })
     return {'total': total, 'page': page, 'limit': limit, 'items': items}
 
@@ -502,12 +533,13 @@ def _move_with_srt(src_file: Path, dst_file: Path) -> None:
 
 
 def review_items(action: str, paths: list[str]) -> dict:
-    if action not in ('approve', 'approve_still', 'unapprove', 'delete', 'restore', 'purge', 'empty_trash'):
+    if action not in ('approve', 'approve_still', 'unapprove', 'delete', 'restore', 'purge', 'empty_trash', 'favorite', 'unfavorite'):
         return {'ok': False, 'error': 'invalid action'}
     if action != 'empty_trash' and not paths:
         return {'ok': False, 'error': 'empty paths'}
 
     cfg = common.load_config()
+    _ensure_favorite_column(cfg)
     root = Path(cfg['nas_picture_root']).resolve()
     trash_root = common.get_trash_root(cfg)
     thumbs_dir = cfg['thumbs_dir']
@@ -535,6 +567,14 @@ def review_items(action: str, paths: list[str]) -> dict:
             return {'ok': True, 'affected': affected, 'ios_queued': 0}
 
         for rel in paths:
+            if action in ('favorite', 'unfavorite'):
+                fav_val = 1 if action == 'favorite' else 0
+                cur = conn.execute(
+                    "UPDATE media_items SET favorite = ?, updated_at = ? WHERE rel_path = ?",
+                    (fav_val, now_ts, rel),
+                )
+                affected += cur.rowcount
+                continue
             if action in ('approve', 'approve_still', 'unapprove', 'delete'):
                 row = conn.execute(
                     """
@@ -1536,6 +1576,7 @@ def get_media_meta(rel_path: str) -> dict:
 
 def get_random_bg() -> dict:
     cfg = common.load_config()
+    _ensure_favorite_column(cfg)
     conn = common.open_db(cfg['state_db'])
     try:
         row = conn.execute(
@@ -1543,11 +1584,22 @@ def get_random_bg() -> dict:
             SELECT rel_path, source_dir, size, mtime_ns
             FROM media_items
             WHERE media_type = 'image'
-              AND (review_status = 'approved' OR sync_status IN ('pushed', 'cleaned'))
+              AND COALESCE(favorite, 0) = 1
             ORDER BY RANDOM()
             LIMIT 1
             """
         ).fetchone()
+        if not row:
+            row = conn.execute(
+                """
+                SELECT rel_path, source_dir, size, mtime_ns
+                FROM media_items
+                WHERE media_type = 'image'
+                  AND (review_status = 'approved' OR sync_status IN ('pushed', 'cleaned'))
+                ORDER BY RANDOM()
+                LIMIT 1
+                """
+            ).fetchone()
         if not row:
             row = conn.execute(
                 """

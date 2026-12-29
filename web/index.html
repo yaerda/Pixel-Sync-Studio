@@ -165,20 +165,50 @@
 
   /* Gallery toolbar */
   .g-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    display: flex; flex-direction: column; gap: 8px;
     background: rgba(255,255,255,0.58); border: 1px solid var(--card-border);
     backdrop-filter: blur(18px) saturate(1.65); -webkit-backdrop-filter: blur(18px) saturate(1.65);
     box-shadow: var(--glass-shadow);
-    border-radius: 14px; padding: 9px 12px;
+    border-radius: 16px; padding: 10px 12px;
   }
-  .chip-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .g-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .g-row.filters { justify-content: flex-start; gap: 10px; }
+  .g-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; }
+  .g-lbl {
+    font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.03em;
+    padding-left: 2px; white-space: nowrap; user-select: none;
+  }
+  .chip-group {
+    display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    background: rgba(15,23,42,0.055); border: 1px solid rgba(15,23,42,0.07);
+    border-radius: 12px; padding: 3px;
+  }
+  .g-acts { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
   .chip {
     display: inline-flex; align-items: center; gap: 5px;
-    height: 32px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(15,23,42,0.12);
-    background: rgba(255,255,255,0.45); color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600;
+    height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600;
+    transition: background .14s, color .14s, box-shadow .14s; white-space: nowrap;
   }
-  .chip.active { background: var(--accent); border-color: transparent; color: #fff; }
-  .chip svg { width: 14px; height: 14px; }
+  .chip:hover { background: rgba(255,255,255,0.65); color: var(--text); }
+  .chip.active { background: var(--accent); border-color: transparent; color: #fff; box-shadow: 0 2px 8px rgba(37,99,235,0.28); }
+  .chip.ai-keep.active { background: var(--purple); box-shadow: 0 2px 8px rgba(124,58,237,0.28); }
+  .chip.ai-reject.active { background: var(--red); box-shadow: 0 2px 8px rgba(225,29,72,0.28); }
+  .chip.fav.active { background: #e11d48; box-shadow: 0 2px 8px rgba(225,29,72,0.32); }
+  .chip.trash.active { background: #dc2626; box-shadow: 0 2px 8px rgba(220,38,38,0.28); }
+  .tile-fav {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 999px;
+    background: rgba(225,29,72,0.88); color: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.3); pointer-events: none;
+  }
+  .tile-fav svg { width: 12px; height: 12px; fill: currentColor; stroke: none; display: block; }
+  .lb-pill.fav { background: rgba(244,63,94,0.24); color: #fda4af; border-color: rgba(244,63,94,0.48); }
+  #lb-fav-btn.is-fav { background: rgba(244,63,94,0.28) !important; color: #fb7185 !important; border-color: rgba(251,113,133,0.48); }
+  #lb-fav-btn.is-fav svg { fill: #fb7185; stroke: #fb7185; }
+  .chip svg { width: 14px; height: 14px; pointer-events: none; }
+  .chip span { pointer-events: none; }
+  .g-grid.loading { opacity: 0.55; transition: opacity .15s ease; }
 
   /* Gallery Grid */
   .g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 8px; }
@@ -728,40 +758,67 @@
   <!-- VIEW 2: GALLERY -->
   <div class="view active" id="view-gallery">
     <div class="g-bar">
-      <div class="chip-group" id="g-dirs"></div>
-      <div class="chip-group" id="g-filters">
-        <button class="chip" data-f="all" onclick="setFilter('all')" title="全部（不含回收站）">全部</button>
-        <button class="chip active" data-f="raw" onclick="setFilter('raw')" title="待审核">
-          <svg viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>待审</span>
-        </button>
-        <button class="chip" data-f="ai_keep" onclick="setFilter('ai_keep')" title="AI 推荐保留">✨</button>
-        <button class="chip" data-f="ai_reject" onclick="setFilter('ai_reject')" title="AI 建议删除">⚠</button>
-        <button class="chip" data-f="approved" onclick="setFilter('approved')" title="已通过待同步">
-          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-        </button>
-        <button class="chip" data-f="synced" onclick="setFilter('synced')" title="已推送/已上云">
-          <svg viewBox="0 0 24 24"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"/></svg>
-        </button>
-        <button class="chip" data-f="trash" onclick="setFilter('trash')" title="回收站（保留7天自动清理）">
-          <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span id="trash-chip-cnt"></span>
-        </button>
+      <div class="g-row">
+        <div class="g-group">
+          <span class="g-lbl">来源</span>
+          <div class="chip-group" id="g-dirs"></div>
+        </div>
+        <div class="g-acts">
+          <button type="button" class="icon-btn red" id="btn-empty-trash" style="display:none;height:32px;padding:0 10px;" title="彻底清空回收站" onclick="emptyTrash()">
+            <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span>清空</span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-ai-run" style="height:32px;padding:0 10px;" title="用 AI 分析当前目录全部未评文件（9张/波）；勾选文件后仅分析所选" onclick="triggerAiAnalyze()">
+            <span>✨</span><span id="btn-ai-txt">AI分析</span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-selmode" style="height:32px;min-width:32px;padding:0 9px;" title="批量多选" onclick="toggleSelectMode()">
+            <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </button>
+          <button type="button" class="icon-btn green" id="btn-batch-ok" style="display:none;height:32px;padding:0 10px;" title="批量通过" onclick="batchAction('approve')">
+            <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span id="sel-cnt-ok">0</span>
+          </button>
+          <button type="button" class="icon-btn red" id="btn-batch-del" style="display:none;height:32px;padding:0 10px;" title="批量删除" onclick="batchAction('delete')">
+            <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span id="sel-cnt-del">0</span>
+          </button>
+        </div>
       </div>
-      <div class="chip-group">
-        <button class="icon-btn red" id="btn-empty-trash" style="display:none;height:32px;padding:0 10px;" title="彻底清空回收站" onclick="emptyTrash()">
-          <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span>清空</span>
-        </button>
-        <button class="icon-btn" id="btn-ai-run" style="height:32px;padding:0 10px;" title="用 AI 分析当前目录全部未评文件（9张/波）；勾选文件后仅分析所选" onclick="triggerAiAnalyze()">
-          <span>✨</span><span id="btn-ai-txt">AI分析</span>
-        </button>
-        <button class="icon-btn" id="btn-selmode" style="height:32px;min-width:32px;padding:0 9px;" title="批量多选" onclick="toggleSelectMode()">
-          <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        </button>
-        <button class="icon-btn green" id="btn-batch-ok" style="display:none;height:32px;padding:0 10px;" title="批量通过" onclick="batchAction('approve')">
-          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span id="sel-cnt-ok">0</span>
-        </button>
-        <button class="icon-btn red" id="btn-batch-del" style="display:none;height:32px;padding:0 10px;" title="批量删除" onclick="batchAction('delete')">
-          <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span id="sel-cnt-del">0</span>
-        </button>
+      <div class="g-row filters" id="g-filters">
+        <div class="g-group">
+          <span class="g-lbl">状态</span>
+          <div class="chip-group">
+            <button type="button" class="chip" data-f="all" onclick="setFilter('all')" title="全部（不含回收站）"><span>全部</span></button>
+            <button type="button" class="chip active" data-f="raw" onclick="setFilter('raw')" title="待审核">
+              <svg viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>待审</span>
+            </button>
+            <button type="button" class="chip" data-f="approved" onclick="setFilter('approved')" title="已通过待同步">
+              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span>已通过</span>
+            </button>
+            <button type="button" class="chip" data-f="synced" onclick="setFilter('synced')" title="已推送/已上云">
+              <svg viewBox="0 0 24 24"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"/></svg><span>已同步</span>
+            </button>
+          </div>
+        </div>
+        <div class="g-group">
+          <span class="g-lbl">AI</span>
+          <div class="chip-group">
+            <button type="button" class="chip ai-keep" data-f="ai_keep" onclick="setFilter('ai_keep')" title="AI 推荐保留"><span>✨ 建议留</span></button>
+            <button type="button" class="chip ai-reject" data-f="ai_reject" onclick="setFilter('ai_reject')" title="AI 建议删除"><span>⚠ 建议删</span></button>
+          </div>
+        </div>
+        <div class="g-group">
+          <span class="g-lbl">收藏</span>
+          <div class="chip-group">
+            <button type="button" class="chip fav" data-f="favorite" onclick="setFilter('favorite')" title="已标记喜爱的照片/视频">
+              <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg><span>喜爱</span><span id="fav-chip-cnt"></span>
+            </button>
+          </div>
+        </div>
+        <div class="g-group">
+          <div class="chip-group">
+            <button type="button" class="chip trash" data-f="trash" onclick="setFilter('trash')" title="回收站（保留7天自动清理）">
+              <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span>回收站</span><span id="trash-chip-cnt"></span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -795,6 +852,9 @@
   <div class="lb-top" onclick="if(event.target===this)onLbCloseClick()">
     <div class="lb-badges" id="lb-badges"></div>
     <div style="display:flex;gap:8px;flex-shrink:0;">
+      <button type="button" class="icon-btn" id="lb-fav-btn" title="标记喜爱 (L)" style="background:rgba(255,255,255,0.12);color:#fff;" onclick="toggleLbFavorite()">
+        <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+      </button>
       <button class="icon-btn" id="lb-edit-btn" title="裁剪 / 切割 (C)" style="background:rgba(255,255,255,0.12);color:#fff;" onclick="toggleLbEditMode()">
         <svg viewBox="0 0 24 24"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/></svg>
       </button>
@@ -920,7 +980,7 @@ function saveViewState() {
 const _savedView = loadViewState();
 let curTab = 'gallery';
 let gDir = ['ALL','Pocket4P','iOS','Action','Drone'].includes(_savedView.gDir) ? _savedView.gDir : 'Pocket4P';
-let gFilter = ['all','raw','ai_keep','ai_reject','approved','synced','trash'].includes(_savedView.gFilter) ? _savedView.gFilter : 'raw';
+let gFilter = ['all','raw','ai_keep','ai_reject','approved','synced','favorite','trash'].includes(_savedView.gFilter) ? _savedView.gFilter : 'raw';
 let gPage = Math.max(1, parseInt(_savedView.gPage, 10) || 1);
 let gTotal = 0;
 let gItems = [];
@@ -974,9 +1034,18 @@ function setFilter(f) { gFilter = f; gPage = 1; saveViewState(); selected.clear(
 
 function syncFilterUI() {
   const dirs = ['ALL', 'Pocket4P', 'iOS', 'Action', 'Drone'];
-  document.getElementById('g-dirs').innerHTML = dirs.map(d =>
-    `<button class="chip ${gDir===d?'active':''}" onclick="setDir('${d}')">${DIR_ICONS[d]||''}<span>${d==='ALL'?'全部':d}</span></button>`
-  ).join('');
+  const dirBox = document.getElementById('g-dirs');
+  if (dirBox && !dirBox.dataset.built) {
+    dirBox.dataset.built = '1';
+    dirBox.innerHTML = dirs.map(d =>
+      `<button type="button" class="chip" data-d="${d}" onclick="setDir('${d}')">${DIR_ICONS[d]||''}<span>${d==='ALL'?'全部':d}</span></button>`
+    ).join('');
+  }
+  if (dirBox) {
+    dirBox.querySelectorAll('.chip').forEach(el => {
+      el.classList.toggle('active', el.dataset.d === gDir);
+    });
+  }
   document.querySelectorAll('#g-filters .chip').forEach(el => {
     el.classList.toggle('active', el.dataset.f === gFilter);
   });
@@ -1022,18 +1091,30 @@ function syncPagerUI() {
   document.getElementById('pg-last').disabled = gPage >= totalPages;
 }
 
+let gLoadSeq = 0;
+
 async function loadGallery() {
+  const seq = ++gLoadSeq;
   syncFilterUI();
-  const r = await fetch(`./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${gPage}&limit=48`, { cache: 'no-store' });
-  const d = await r.json();
-  gTotal = d.total || 0;
-  gItems = d.items || [];
-  const totalPages = Math.max(1, Math.ceil(gTotal / 48));
-  window.gTotalPages = totalPages;
-  if (gPage > totalPages) { gPage = totalPages; return loadGallery(); }
-  syncPagerUI();
-  syncFilterUI();
-  renderGallery();
+  const grid = document.getElementById('g-grid');
+  if (grid) grid.classList.add('loading');
+  try {
+    const r = await fetch(`./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${gPage}&limit=48`, { cache: 'no-store' });
+    const d = await r.json();
+    if (seq !== gLoadSeq) return;
+    gTotal = d.total || 0;
+    gItems = d.items || [];
+    const totalPages = Math.max(1, Math.ceil(gTotal / 48));
+    window.gTotalPages = totalPages;
+    if (gPage > totalPages) { gPage = totalPages; return loadGallery(); }
+    syncPagerUI();
+    syncFilterUI();
+    renderGallery();
+  } catch (e) {
+    console.error('loadGallery failed:', e);
+  } finally {
+    if (seq === gLoadSeq && grid) grid.classList.remove('loading');
+  }
 }
 
 function goPage(target) {
@@ -1082,7 +1163,8 @@ function renderGallery() {
     else if (it.ai_verdict === 'skipped') tag = '<span class="tile-tag">⊘</span>';
 
     const liveIcon = '<span class="tile-live" title="实况动图 (Motion Photo)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle class="live-ring-outer" cx="12" cy="12" r="9.5" stroke-dasharray="2.4 2.4"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg></span>';
-    const vtag = it.media_type === 'video' ? '<span class="tile-tag">▶</span>' : (it.is_motion ? liveIcon : '');
+    const favIcon = it.favorite ? '<span class="tile-fav" title="喜爱"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span>' : '';
+    const vtag = (it.media_type === 'video' ? '<span class="tile-tag">▶</span>' : (it.is_motion ? liveIcon : '')) + favIcon;
     const chk = selMode ? `<span class="tile-chk">${isSel ? '✓' : ''}</span>` : tag;
     const quick = !selMode ? (itemTrash ? `<div class="tile-quick">
       <button class="qbtn del" title="彻底删除" onclick="event.stopPropagation();quickAction(${idx},'purge')"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
@@ -1675,6 +1757,9 @@ function updateLbCaption() {
   } else if (it.ai_score != null) {
     badges.push(`<span class="lb-pill">★ AI ${Number(it.ai_score).toFixed(1)}</span>`);
   }
+  if (it.favorite) {
+    badges.push('<span class="lb-pill fav">♥ 喜爱</span>');
+  }
   if (lbFullscreen && it.media_type !== 'video' && !lbMotionPlaying) {
     if (lbOrigState === 'loading') badges.push('<span class="lb-pill orig">⏳ 原图加载中…</span>');
     else if (lbOrigState === 'loaded') badges.push('<span class="lb-pill orig">原图</span>');
@@ -1876,6 +1961,7 @@ function renderLightbox() {
   }
   updateLbMuteBtn();
   updateLbEditBtn();
+  updateLbFavBtn();
   const isTrash = isCurrentLbTrash();
   const lbDel = document.getElementById('lb-btn-del');
   const lbStill = document.getElementById('lb-btn-still');
@@ -1894,6 +1980,48 @@ function renderLightbox() {
 }
 
 const lbMetaCache = new Map();
+
+function updateLbFavBtn() {
+  const btn = document.getElementById('lb-fav-btn');
+  if (!btn) return;
+  const it = lbIndex >= 0 ? lbItems[lbIndex] : null;
+  const isTrash = isCurrentLbTrash();
+  btn.style.display = (!it || isTrash) ? 'none' : 'inline-flex';
+  const fav = !!(it && it.favorite);
+  btn.classList.toggle('is-fav', fav);
+  btn.title = fav ? '取消喜爱 (L)' : '标记喜爱 (L)';
+}
+
+async function toggleLbFavorite() {
+  if (lbEditBusy || lbIndex < 0 || isCurrentLbTrash()) return;
+  const it = lbItems[lbIndex];
+  if (!it) return;
+  const prev = !!it.favorite;
+  const next = !prev;
+  it.favorite = next;
+  const gi = gItems.find(x => x.rel_path === it.rel_path);
+  if (gi) gi.favorite = next;
+  lbDirty = true;
+  updateLbFavBtn();
+  updateLbCaption();
+  showLbToast(next ? '♥ 已标记喜爱' : '已取消喜爱');
+  try {
+    const r = await fetch('./api/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: next ? 'favorite' : 'unfavorite', paths: [it.rel_path] }),
+    });
+    const d = await r.json();
+    if (!d || !d.ok) throw new Error((d && d.error) || '请求失败');
+    fetchStatus();
+  } catch (e) {
+    it.favorite = prev;
+    if (gi) gi.favorite = prev;
+    updateLbFavBtn();
+    updateLbCaption();
+    showLbToast('喜爱标记失败: ' + (e.message || e), true);
+  }
+}
 
 function renderLbInfoPanel(it, meta, loading) {
   const panel = document.getElementById('lb-info-panel');
@@ -2766,6 +2894,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === '-') { if (canLbZoom() && lbZoom.scale > 1.01) { e.preventDefault(); zoomLbBy(1 / 1.35); } }
   else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); toggleLbEditMode(); }
   else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleLbFullscreen(); }
+  else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); toggleLbFavorite(); }
   else if (e.key === ' ' && lbItems[lbIndex] && lbItems[lbIndex].is_motion) { e.preventDefault(); toggleLbMotion(); }
   else if ((e.key === 'm' || e.key === 'M') && lbItems[lbIndex] && lbItems[lbIndex].is_motion) { e.preventDefault(); toggleLbMotionMute(); }
   else if (e.key === 'ArrowRight') lbStep(1);
@@ -2980,6 +3109,9 @@ async function fetchStatus() {
     const trashCnt = d.summary?.trash?.count || 0;
     const trashEl = document.getElementById('trash-chip-cnt');
     if (trashEl) trashEl.textContent = trashCnt > 0 ? String(trashCnt) : '';
+    const favCnt = d.summary?.favorite?.count || 0;
+    const favEl = document.getElementById('fav-chip-cnt');
+    if (favEl) favEl.textContent = favCnt > 0 ? String(favCnt) : '';
 
     const ai = d.ai || {};
     const wasAiRunning = window._lastAiRunning === true;
