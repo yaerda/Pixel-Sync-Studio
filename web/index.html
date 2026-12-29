@@ -8,7 +8,7 @@
 <style>
   :root {
     --bg: #f3f5f9;
-    --card: #ffffff;
+    --card: rgba(255,255,255,0.82);
     --card-border: rgba(15,23,42,0.10);
     --text: #0f172a;
     --muted: #64748b;
@@ -24,15 +24,31 @@
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
     background: var(--bg); color: var(--text); min-height: 100vh; padding: 14px;
-    -webkit-font-smoothing: antialiased;
+    -webkit-font-smoothing: antialiased; position: relative;
   }
-  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  #bg-photo {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background: var(--bg);
+  }
+  #bg-photo .bg-img {
+    position: absolute; inset: -24px;
+    background-size: cover; background-position: center;
+    filter: blur(18px) saturate(1.18);
+    opacity: 0; transition: opacity .75s ease; will-change: opacity;
+  }
+  #bg-photo .bg-img.ready { opacity: 0.58; }
+  #bg-photo .bg-veil {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(243,245,249,0.52) 0%, rgba(243,245,249,0.70) 55%, rgba(243,245,249,0.84) 100%);
+  }
+  .wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
   svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Top bar */
   .topbar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     background: var(--card); border: 1px solid var(--card-border);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     border-radius: 16px; padding: 10px 12px; flex-wrap: wrap;
   }
   .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -557,16 +573,20 @@
 </style>
 </head>
 <body>
+<div id="bg-photo" aria-hidden="true">
+  <div class="bg-img" id="bg-photo-img"></div>
+  <div class="bg-veil"></div>
+</div>
 <div class="wrap">
   <!-- Top Bar -->
   <div class="topbar">
     <div class="pills">
       <div class="tabs">
-        <button class="tab-btn active" id="tab-dash" onclick="switchTab('dash')" title="概览">
-          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-        </button>
-        <button class="tab-btn" id="tab-gallery" onclick="switchTab('gallery')" title="极速审核画廊">
+        <button class="tab-btn active" id="tab-gallery" onclick="switchTab('gallery')" title="极速审核画廊">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        </button>
+        <button class="tab-btn" id="tab-dash" onclick="switchTab('dash')" title="概览与同步日志">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </button>
       </div>
       <div class="pill" title="Mi 6 ADB">
@@ -620,7 +640,7 @@
   </div>
 
   <!-- VIEW 1: DASHBOARD -->
-  <div class="view active" id="view-dash">
+  <div class="view" id="view-dash">
     <div class="kpis">
       <div class="kpi" title="待审核原片 (点击进入筛选)" onclick="jumpGallery('ALL','raw')">
         <div class="kpi-ico r"><svg viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg></div>
@@ -661,7 +681,7 @@
   </div>
 
   <!-- VIEW 2: GALLERY -->
-  <div class="view" id="view-gallery">
+  <div class="view active" id="view-gallery">
     <div class="g-bar">
       <div class="chip-group" id="g-dirs"></div>
       <div class="chip-group" id="g-filters">
@@ -850,7 +870,7 @@ function saveViewState() {
   try { localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ curTab, gDir, gFilter, gPage })); } catch {}
 }
 const _savedView = loadViewState();
-let curTab = (_savedView.curTab === 'gallery' || _savedView.curTab === 'dash') ? _savedView.curTab : 'dash';
+let curTab = 'gallery';
 let gDir = ['ALL','Pocket4P','iOS','Action','Drone'].includes(_savedView.gDir) ? _savedView.gDir : 'Pocket4P';
 let gFilter = ['all','raw','ai_keep','ai_reject','approved','synced','trash'].includes(_savedView.gFilter) ? _savedView.gFilter : 'raw';
 let gPage = Math.max(1, parseInt(_savedView.gPage, 10) || 1);
@@ -2886,8 +2906,26 @@ function refreshAll() {
     .finally(() => setTimeout(() => ico.classList.remove('spin'), 300));
 }
 
-if (curTab === 'gallery') switchTab('gallery');
+async function loadRandomBg() {
+  try {
+    const r = await fetch('./api/random-bg', { cache: 'no-store' });
+    const d = await r.json();
+    if (!d || !d.ok || !d.rel_path) return;
+    const url = `./api/thumb?path=${encodeURIComponent(d.rel_path)}&size=l`;
+    const pre = new Image();
+    pre.onload = () => {
+      const el = document.getElementById('bg-photo-img');
+      if (!el) return;
+      el.style.backgroundImage = `url("${url}")`;
+      requestAnimationFrame(() => el.classList.add('ready'));
+    };
+    pre.src = url;
+  } catch (_) {}
+}
+
+loadGallery();
 fetchStatus();
+loadRandomBg();
 </script>
 </body>
 </html>

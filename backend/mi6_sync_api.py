@@ -1196,3 +1196,40 @@ def trim_video(rel_path: str, start: float, end: float, mode: str = 'replace') -
             except OSError:
                 pass
         conn.close()
+
+
+def get_random_bg() -> dict:
+    cfg = common.load_config()
+    conn = common.open_db(cfg['state_db'])
+    try:
+        row = conn.execute(
+            """
+            SELECT rel_path, source_dir, size, mtime_ns
+            FROM media_items
+            WHERE media_type = 'image'
+              AND (review_status = 'approved' OR sync_status IN ('pushed', 'cleaned'))
+            ORDER BY RANDOM()
+            LIMIT 1
+            """
+        ).fetchone()
+        if not row:
+            row = conn.execute(
+                """
+                SELECT rel_path, source_dir, size, mtime_ns
+                FROM media_items
+                WHERE media_type = 'image'
+                ORDER BY RANDOM()
+                LIMIT 1
+                """
+            ).fetchone()
+        if not row:
+            return {'ok': False}
+        return {
+            'ok': True,
+            'rel_path': row[0],
+            'source_dir': row[1],
+            'size': row[2],
+            'mtime_ns': str(row[3]),
+        }
+    finally:
+        conn.close()
