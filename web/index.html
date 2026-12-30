@@ -195,7 +195,23 @@
   .chip.ai-keep.active { background: var(--purple); box-shadow: 0 2px 8px rgba(124,58,237,0.28); }
   .chip.ai-reject.active { background: var(--red); box-shadow: 0 2px 8px rgba(225,29,72,0.28); }
   .chip.fav.active { background: #e11d48; box-shadow: 0 2px 8px rgba(225,29,72,0.32); }
-  .chip.tag-chip.active { background: #0f766e; box-shadow: 0 2px 8px rgba(15,118,110,0.30); }
+  .chip.tag-chip.active { background: var(--tag-c, #0f766e); box-shadow: 0 2px 8px rgba(15,23,42,0.22); }
+  .tag-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; display: inline-block;
+    background: var(--tag-c, #14b8a6);
+  }
+  .chip.tag-chip.active .tag-dot { box-shadow: 0 0 0 1.5px rgba(255,255,255,0.9); }
+  .tile-tag-dots {
+    display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: 6px;
+  }
+  .tile-tag-dot {
+    width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; display: inline-block;
+    box-shadow: 0 0 0 1.5px rgba(255,255,255,0.88), 0 1px 3px rgba(0,0,0,0.45);
+  }
+  .tile-tag-more {
+    font-size: 9px; font-weight: 700; color: #fff; background: rgba(15,23,42,0.72);
+    padding: 0 4px; border-radius: 999px; line-height: 14px;
+  }
   .chip.trash.active { background: #dc2626; box-shadow: 0 2px 8px rgba(220,38,38,0.28); }
   .chip-cnt { font-size: 11px; opacity: 0.75; font-variant-numeric: tabular-nums; }
   .range-bar {
@@ -1185,6 +1201,15 @@ function syncFilterUI() {
   renderTagChips();
 }
 
+const TAG_PALETTE = [
+  '#0d9488', '#2563eb', '#e11d48', '#d97706', '#7c3aed',
+  '#059669', '#0284c7', '#ea580c', '#db2777', '#65a30d'
+];
+function getTagColor(id) {
+  const n = Math.max(0, (parseInt(id, 10) || 1) - 1);
+  return TAG_PALETTE[n % TAG_PALETTE.length];
+}
+
 function renderTagChips() {
   const box = document.getElementById('g-tags');
   if (!box) return;
@@ -1193,7 +1218,8 @@ function renderTagChips() {
   ];
   allTags.forEach(t => {
     const act = gTag === t.id ? 'active' : '';
-    chips.push(`<button type="button" class="chip tag-chip ${act}" onclick="setTag(${t.id})" title="筛选标签：${esc(t.name)}"><span>${esc(t.name)}</span><span class="chip-cnt">${t.count}</span></button>`);
+    const c = getTagColor(t.id);
+    chips.push(`<button type="button" class="chip tag-chip ${act}" style="--tag-c:${c}" onclick="setTag(${t.id})" title="筛选标签：${esc(t.name)}"><span class="tag-dot"></span><span>${esc(t.name)}</span><span class="chip-cnt">${t.count}</span></button>`);
   });
   box.innerHTML = chips.join('');
 }
@@ -1378,9 +1404,13 @@ function renderGallery() {
     </div>`) : '';
 
     const isAnchor = rangeMode && rangeStart && rangeStart.rel_path === it.rel_path;
-    const sceneTag = (it.tags && it.tags.length)
-      ? `<span class="tile-tag scene" title="${esc(it.tags.map(t => t.name).join(' / '))}">${esc(it.tags[0].name)}${it.tags.length > 1 ? '+' + (it.tags.length - 1) : ''}</span>`
-      : '';
+    let sceneTag = '';
+    if (it.tags && it.tags.length) {
+      const maxDots = 5;
+      const dots = it.tags.slice(0, maxDots).map(t => `<span class="tile-tag-dot" style="background:${getTagColor(t.id)}" title="${esc(t.name)}"></span>`).join('');
+      const extra = it.tags.length > maxDots ? `<span class="tile-tag-more">+${it.tags.length - maxDots}</span>` : '';
+      sceneTag = `<span class="tile-tag-dots" title="${esc(it.tags.map(t => t.name).join(' / '))}">${dots}${extra}</span>`;
+    }
     const anchorTag = isAnchor ? '<span class="tile-tag scene">起点</span>' : '';
 
     return `<div class="tile ${isSel?'selected':''} ${isAnchor?'range-anchor':''}" onclick="onTileClick(${idx})">
@@ -1488,7 +1518,7 @@ function renderTagApplyList() {
   box.innerHTML = allTags.map(t => {
     const has = singleIds.has(t.id);
     return `<div class="tag-item">
-      <div><span class="tag-item-name">${esc(t.name)}</span><span class="tag-item-cnt">(${t.count})</span></div>
+      <div style="display:flex;align-items:center;gap:6px;"><span class="tag-dot" style="--tag-c:${getTagColor(t.id)}"></span><span class="tag-item-name">${esc(t.name)}</span><span class="tag-item-cnt">(${t.count})</span></div>
       <div class="tag-item-acts">
         ${!has ? `<button type="button" class="tag-act-btn add" onclick="applyTagAction(${t.id},'add')">+ 加入</button>` : '<span style="font-size:11px;color:#0f766e;font-weight:700;padding:0 6px;">已打标</span>'}
         <button type="button" class="tag-act-btn rm" onclick="applyTagAction(${t.id},'remove')">− 剔除</button>
@@ -1591,7 +1621,7 @@ function renderTagMgrList() {
     return;
   }
   box.innerHTML = allTags.map(t => `<div class="tag-item">
-    <div><span class="tag-item-name">${esc(t.name)}</span><span class="tag-item-cnt">(${t.count})</span></div>
+    <div style="display:flex;align-items:center;gap:6px;"><span class="tag-dot" style="--tag-c:${getTagColor(t.id)}"></span><span class="tag-item-name">${esc(t.name)}</span><span class="tag-item-cnt">(${t.count})</span></div>
     <div class="tag-item-acts">
       <button type="button" class="tag-act-btn" onclick="renameTagPrompt(${t.id})">重命名</button>
       <button type="button" class="tag-act-btn rm" onclick="deleteTagConfirm(${t.id})">删除</button>
@@ -2210,7 +2240,7 @@ function updateLbCaption() {
     badges.push('<span class="lb-pill fav">♥ 喜爱</span>');
   }
   if (it.tags && it.tags.length) {
-    it.tags.forEach(t => badges.push(`<span class="lb-pill scene">🏷 ${esc(t.name)}</span>`));
+    it.tags.forEach(t => badges.push(`<span class="lb-pill scene"><span class="tag-dot" style="--tag-c:${getTagColor(t.id)};margin-right:4px;vertical-align:middle;"></span>${esc(t.name)}</span>`));
   }
   if (lbFullscreen && it.media_type !== 'video' && !lbMotionPlaying) {
     if (lbOrigState === 'loading') badges.push('<span class="lb-pill orig">⏳ 原图加载中…</span>');
@@ -2554,7 +2584,7 @@ function renderLbInfoPanel(it, meta, loading) {
   const isTrashItem = (gFilter === 'trash' || it.review_status === 'trashed');
   const tagChipsHtml = !isTrashItem
     ? `<div class="lbi-sec"><div class="lbi-sec-t">场景标签</div><div class="lbi-tags">` +
-      (it.tags || []).map(t => `<span class="lbi-tag-chip"><span>${esc(t.name)}</span><button type="button" class="lbi-tag-x" title="移除标签" onclick="removeTagFromLbItem(${t.id})">×</button></span>`).join('') +
+      (it.tags || []).map(t => `<span class="lbi-tag-chip"><span class="tag-dot" style="--tag-c:${getTagColor(t.id)}"></span><span>${esc(t.name)}</span><button type="button" class="lbi-tag-x" title="移除标签" onclick="removeTagFromLbItem(${t.id})">×</button></span>`).join('') +
       `<button type="button" class="lbi-tag-add" onclick="openSingleTagModal(lbItems[lbIndex])">+ 添加标签</button>` +
       `</div></div>`
     : '';
