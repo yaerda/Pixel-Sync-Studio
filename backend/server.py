@@ -131,6 +131,9 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
             rel = qs.get("path", [""])[0]
             self._send_json(mi6_sync_api.get_media_meta(rel), head_only=head_only)
             return
+        if path_only == "/api/tags":
+            self._send_json(mi6_sync_api.list_tags(), head_only=head_only)
+            return
         if path_only == "/api/items":
             sdir = qs.get("dir", ["ALL"])[0]
             filt = qs.get("filter", ["raw"])[0]
@@ -142,7 +145,9 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
             ap = qs.get("after_path", [""])[0] or None
             bm = int(bm_raw) if bm_raw.isdigit() else None
             am = int(am_raw) if am_raw.isdigit() else None
-            self._send_json(mi6_sync_api.list_items(sdir, filt, page, limit, bm, bp, am, ap), head_only=head_only)
+            tag_raw = qs.get("tag", [""])[0]
+            tid = int(tag_raw) if tag_raw.isdigit() else None
+            self._send_json(mi6_sync_api.list_items(sdir, filt, page, limit, bm, bp, am, ap, tag_id=tid), head_only=head_only)
             return
         if path_only == "/api/thumb":
             rel = qs.get("path", [""])[0]
@@ -222,6 +227,11 @@ class PixelSyncHandler(BaseHTTPRequestHandler):
                 body.get("start", 0), body.get("end", 0),
                 body.get("mode", "replace"),
             )
+            self._send_json(res, status=HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST)
+            return
+        if path_only == "/api/tags":
+            body = self._read_json_body()
+            res = mi6_sync_api.manage_tags(body)
             self._send_json(res, status=HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST)
             return
         self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)

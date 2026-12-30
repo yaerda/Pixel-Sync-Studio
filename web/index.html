@@ -195,7 +195,69 @@
   .chip.ai-keep.active { background: var(--purple); box-shadow: 0 2px 8px rgba(124,58,237,0.28); }
   .chip.ai-reject.active { background: var(--red); box-shadow: 0 2px 8px rgba(225,29,72,0.28); }
   .chip.fav.active { background: #e11d48; box-shadow: 0 2px 8px rgba(225,29,72,0.32); }
+  .chip.tag-chip.active { background: #0f766e; box-shadow: 0 2px 8px rgba(15,118,110,0.30); }
   .chip.trash.active { background: #dc2626; box-shadow: 0 2px 8px rgba(220,38,38,0.28); }
+  .chip-cnt { font-size: 11px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+  .range-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: rgba(15, 118, 110, 0.90); color: #f0fdfa;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.22); border-radius: 14px; padding: 9px 14px;
+    box-shadow: 0 8px 22px rgba(15,118,110,0.26); font-size: 13px; font-weight: 600;
+  }
+  .range-bar.show { display: flex; }
+  .range-bar-acts { display: inline-flex; align-items: center; gap: 6px; }
+  .range-btn {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.32);
+    background: rgba(255,255,255,0.16); color: #fff; cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  .range-btn:hover { background: rgba(255,255,255,0.28); }
+  .tile.range-anchor { border-color: #14b8a6; box-shadow: 0 0 0 3px rgba(20,184,166,0.45); }
+  .tile-tag.scene { background: rgba(15,118,110,0.88); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag-modal-card { width: min(460px, 94vw); max-height: 82vh; overflow-y: auto; }
+  .tag-create-row { display: flex; gap: 8px; }
+  .tag-input {
+    flex: 1; height: 36px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid rgba(15,23,42,0.16); background: rgba(255,255,255,0.85);
+    color: var(--text); font-size: 13px; outline: none;
+  }
+  .tag-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.14); }
+  .tag-list { display: flex; flex-direction: column; gap: 7px; max-height: 340px; overflow-y: auto; }
+  .tag-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 11px;
+    background: rgba(15,23,42,0.045); border: 1px solid rgba(15,23,42,0.08);
+  }
+  .tag-item-name { font-size: 13px; font-weight: 600; color: var(--text); word-break: break-all; }
+  .tag-item-cnt { font-size: 11px; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .tag-item-acts { display: inline-flex; gap: 5px; flex-shrink: 0; }
+  .tag-act-btn {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(15,23,42,0.14);
+    background: #fff; color: var(--text); cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  .tag-act-btn:hover { background: #f1f5f9; }
+  .tag-act-btn.add { background: #0f766e; border-color: transparent; color: #fff; }
+  .tag-act-btn.add:hover { background: #115e59; }
+  .tag-act-btn.rm { color: #dc2626; border-color: rgba(220,38,38,0.28); }
+  .tag-act-btn.rm:hover { background: rgba(220,38,38,0.08); }
+  .lbi-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .lbi-tag-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: rgba(20,184,166,0.22); color: #99f6e4; border: 1px solid rgba(45,212,191,0.38);
+  }
+  .lbi-tag-x {
+    background: none; border: none; color: #99f6e4; cursor: pointer; font-size: 13px;
+    line-height: 1; padding: 0 1px; opacity: 0.8;
+  }
+  .lbi-tag-x:hover { opacity: 1; color: #fff; }
+  .lbi-tag-add {
+    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: rgba(255,255,255,0.08); color: #cbd5e1; border: 1px dashed rgba(255,255,255,0.24);
+    cursor: pointer;
+  }
+  .lbi-tag-add:hover { background: rgba(255,255,255,0.16); color: #fff; }
+  .lb-pill.scene { background: rgba(20,184,166,0.22); color: #99f6e4; border-color: rgba(45,212,191,0.42); }
   .tile-fav {
     display: inline-flex; align-items: center; justify-content: center;
     width: 22px; height: 22px; border-radius: 999px;
@@ -770,8 +832,14 @@
           <button type="button" class="icon-btn" id="btn-ai-run" style="height:32px;padding:0 10px;" title="用 AI 分析当前目录全部未评文件（9张/波）；勾选文件后仅分析所选" onclick="triggerAiAnalyze()">
             <span>✨</span><span id="btn-ai-txt">AI分析</span>
           </button>
-          <button type="button" class="icon-btn" id="btn-selmode" style="height:32px;min-width:32px;padding:0 9px;" title="批量多选" onclick="toggleSelectMode()">
+          <button type="button" class="icon-btn" id="btn-rangemode" style="height:32px;padding:0 10px;" title="跨页区间打标签：选起点 → 翻页 → 选终点" onclick="toggleRangeMode()">
+            <svg viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg><span>区间打标</span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-selmode" style="height:32px;min-width:32px;padding:0 9px;" title="批量多选（支持跨页勾选）" onclick="toggleSelectMode()">
             <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-batch-tag" style="display:none;height:32px;padding:0 10px;background:rgba(15,118,110,0.14);color:#0f766e;border-color:rgba(15,118,110,0.3);" title="为已勾选文件添加或剔除标签" onclick="openBatchTagModal()">
+            <svg viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg><span>标签</span><span id="sel-cnt-tag">0</span>
           </button>
           <button type="button" class="icon-btn green" id="btn-batch-ok" style="display:none;height:32px;padding:0 10px;" title="批量通过" onclick="batchAction('approve')">
             <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span id="sel-cnt-ok">0</span>
@@ -819,6 +887,23 @@
             </button>
           </div>
         </div>
+      </div>
+      <div class="g-row filters" id="g-tags-row">
+        <div class="g-group" style="width:100%;">
+          <span class="g-lbl">标签</span>
+          <div class="chip-group" id="g-tags"></div>
+          <button type="button" class="icon-btn" style="height:30px;padding:0 10px;font-size:12px;" title="管理/新建/重命名/删除场景标签" onclick="openTagMgrModal()">
+            <span>⚙ 管理</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="range-bar" id="range-bar">
+      <span id="range-bar-txt">🏷 跨页区间打标：请点击第一张作为起点（可自由翻页）</span>
+      <div class="range-bar-acts">
+        <button type="button" class="range-btn" id="range-reset-btn" style="display:none;" onclick="resetRangeStart()">重选起点</button>
+        <button type="button" class="range-btn" onclick="toggleRangeMode(false)">退出</button>
       </div>
     </div>
 
@@ -961,6 +1046,41 @@
   </div>
 </div>
 
+<!-- Tag Apply Modal (Range / Batch / Single) -->
+<div class="modal" id="tag-modal" onclick="if(event.target===this)closeTagModal()">
+  <div class="modal-card tag-modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <strong style="font-size:15px;">🏷 场景标签</strong>
+      <button type="button" class="icon-btn" style="height:28px;min-width:28px;" onclick="closeTagModal()">✕</button>
+    </div>
+    <div id="tag-modal-sub" style="font-size:12px;color:var(--muted);">--</div>
+    <div class="tag-create-row">
+      <input class="tag-input" id="tag-new-input" type="text" maxlength="64" placeholder="输入新标签名，如：26年黄山冬雪之旅"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();applyNewTag();}" />
+      <button type="button" class="icon-btn primary" style="height:36px;padding:0 12px;white-space:nowrap;" onclick="applyNewTag()">新建并加入</button>
+    </div>
+    <div id="tag-modal-msg" style="font-size:12px;color:#0f766e;display:none;"></div>
+    <div class="tag-list" id="tag-apply-list"></div>
+  </div>
+</div>
+
+<!-- Tag Manager Modal (Create / Rename / Delete) -->
+<div class="modal" id="tag-mgr-modal" onclick="if(event.target===this)closeTagMgrModal()">
+  <div class="modal-card tag-modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <strong style="font-size:15px;">⚙ 管理场景标签</strong>
+      <button type="button" class="icon-btn" style="height:28px;min-width:28px;" onclick="closeTagMgrModal()">✕</button>
+    </div>
+    <div style="font-size:12px;color:var(--muted);">重命名或删除标签不会影响原照片文件</div>
+    <div class="tag-create-row">
+      <input class="tag-input" id="tag-mgr-new-input" type="text" maxlength="64" placeholder="新建标签名..."
+        onkeydown="if(event.key==='Enter'){event.preventDefault();createTagFromMgr();}" />
+      <button type="button" class="icon-btn primary" style="height:36px;padding:0 12px;white-space:nowrap;" onclick="createTagFromMgr()">新建</button>
+    </div>
+    <div class="tag-list" id="tag-mgr-list"></div>
+  </div>
+</div>
+
 <script>
 const DIR_ICONS = {
   'Pocket4P': '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><polygon points="22 8 16 12 22 16 22 8"/></svg>',
@@ -975,17 +1095,22 @@ function loadViewState() {
   try { return JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}') || {}; } catch { return {}; }
 }
 function saveViewState() {
-  try { localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ curTab, gDir, gFilter, gPage })); } catch {}
+  try { localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({ curTab, gDir, gFilter, gTag, gPage })); } catch {}
 }
 const _savedView = loadViewState();
 let curTab = 'gallery';
 let gDir = ['ALL','Pocket4P','iOS','Action','Drone'].includes(_savedView.gDir) ? _savedView.gDir : 'Pocket4P';
 let gFilter = ['all','raw','ai_keep','ai_reject','approved','synced','favorite','trash'].includes(_savedView.gFilter) ? _savedView.gFilter : 'raw';
+let gTag = Math.max(0, parseInt(_savedView.gTag, 10) || 0);
 let gPage = Math.max(1, parseInt(_savedView.gPage, 10) || 1);
 let gTotal = 0;
 let gItems = [];
+let allTags = [];
 let selMode = false;
 let selected = new Set();
+let rangeMode = false;
+let rangeStart = null;
+let tagModalCtx = null;
 let lbIndex = -1;
 let pollTimer = null;
 let isRunning = false;
@@ -1029,8 +1154,9 @@ function jumpGallery(dir, filt) {
   switchTab('gallery');
 }
 
-function setDir(d) { gDir = d; gPage = 1; saveViewState(); selected.clear(); updateBatchBtns(); syncFilterUI(); loadGallery(); }
-function setFilter(f) { gFilter = f; gPage = 1; saveViewState(); selected.clear(); updateBatchBtns(); syncFilterUI(); loadGallery(); }
+function setDir(d) { gDir = d; gPage = 1; saveViewState(); selected.clear(); rangeStart = null; updateRangeBar(); updateBatchBtns(); syncFilterUI(); loadGallery(); }
+function setFilter(f) { gFilter = f; gPage = 1; if (f === 'trash' && rangeMode) toggleRangeMode(false); saveViewState(); selected.clear(); rangeStart = null; updateRangeBar(); updateBatchBtns(); syncFilterUI(); loadGallery(); }
+function setTag(tid) { gTag = parseInt(tid, 10) || 0; gPage = 1; if (gTag > 0 && gFilter === 'trash') gFilter = 'all'; saveViewState(); selected.clear(); rangeStart = null; updateRangeBar(); updateBatchBtns(); syncFilterUI(); loadGallery(); }
 
 function syncFilterUI() {
   const dirs = ['ALL', 'Pocket4P', 'iOS', 'Action', 'Drone'];
@@ -1052,16 +1178,88 @@ function syncFilterUI() {
   const isTrash = gFilter === 'trash';
   const aiBtn = document.getElementById('btn-ai-run');
   if (aiBtn) aiBtn.style.display = isTrash ? 'none' : 'inline-flex';
+  const rngBtn = document.getElementById('btn-rangemode');
+  if (rngBtn) rngBtn.style.display = isTrash ? 'none' : 'inline-flex';
   const emptyBtn = document.getElementById('btn-empty-trash');
   if (emptyBtn) emptyBtn.style.display = (isTrash && gTotal > 0) ? 'inline-flex' : 'none';
+  renderTagChips();
+}
+
+function renderTagChips() {
+  const box = document.getElementById('g-tags');
+  if (!box) return;
+  const chips = [
+    `<button type="button" class="chip tag-chip ${gTag === 0 ? 'active' : ''}" onclick="setTag(0)"><span>全部</span></button>`
+  ];
+  allTags.forEach(t => {
+    const act = gTag === t.id ? 'active' : '';
+    chips.push(`<button type="button" class="chip tag-chip ${act}" onclick="setTag(${t.id})" title="筛选标签：${esc(t.name)}"><span>${esc(t.name)}</span><span class="chip-cnt">${t.count}</span></button>`);
+  });
+  box.innerHTML = chips.join('');
+}
+
+async function fetchTags() {
+  try {
+    const r = await fetch('./api/tags', { cache: 'no-store' });
+    const d = await r.json();
+    if (d && d.ok) {
+      allTags = d.tags || [];
+      if (gTag > 0 && !allTags.some(t => t.id === gTag)) {
+        gTag = 0;
+        saveViewState();
+      }
+      renderTagChips();
+      if (document.getElementById('tag-modal')?.classList.contains('show')) renderTagApplyList();
+      if (document.getElementById('tag-mgr-modal')?.classList.contains('show')) renderTagMgrList();
+    }
+  } catch (_) {}
 }
 
 function toggleSelectMode() {
+  if (rangeMode) toggleRangeMode(false);
   selMode = !selMode;
   selected.clear();
   document.getElementById('btn-selmode').classList.toggle('active-toggle', selMode);
   updateBatchBtns();
   renderGallery();
+}
+
+function toggleRangeMode(force) {
+  const next = typeof force === 'boolean' ? force : !rangeMode;
+  if (next && gFilter === 'trash') return;
+  if (next && selMode) {
+    selMode = false;
+    selected.clear();
+    document.getElementById('btn-selmode')?.classList.remove('active-toggle');
+    updateBatchBtns();
+  }
+  rangeMode = next;
+  rangeStart = null;
+  document.getElementById('btn-rangemode')?.classList.toggle('active-toggle', rangeMode);
+  updateRangeBar();
+  renderGallery();
+}
+
+function resetRangeStart() {
+  rangeStart = null;
+  updateRangeBar();
+  renderGallery();
+}
+
+function updateRangeBar() {
+  const bar = document.getElementById('range-bar');
+  if (!bar) return;
+  bar.classList.toggle('show', rangeMode);
+  if (!rangeMode) return;
+  const txt = document.getElementById('range-bar-txt');
+  const rst = document.getElementById('range-reset-btn');
+  if (!rangeStart) {
+    txt.textContent = '🏷 跨页区间打标：请点击第一张作为起点（可自由翻页）';
+    if (rst) rst.style.display = 'none';
+  } else {
+    txt.textContent = `🏷 起点已定：${rangeStart.name}（第 ${rangeStart.page} 页）→ 请翻到终点页点击最后一张`;
+    if (rst) rst.style.display = 'inline-flex';
+  }
 }
 
 function updateBatchBtns() {
@@ -1070,12 +1268,16 @@ function updateBatchBtns() {
   const isTrash = gFilter === 'trash';
   const okBtn = document.getElementById('btn-batch-ok');
   const delBtn = document.getElementById('btn-batch-del');
+  const tagBtn = document.getElementById('btn-batch-tag');
   okBtn.style.display = (selMode && n > 0) ? 'inline-flex' : 'none';
   delBtn.style.display = (selMode && n > 0) ? 'inline-flex' : 'none';
+  if (tagBtn) tagBtn.style.display = (selMode && n > 0 && !isTrash) ? 'inline-flex' : 'none';
   okBtn.title = isTrash ? '批量恢复' : '批量通过';
   delBtn.title = isTrash ? '批量彻底删除' : '批量移入回收站';
   document.getElementById('sel-cnt-ok').textContent = n;
   document.getElementById('sel-cnt-del').textContent = n;
+  const tagCnt = document.getElementById('sel-cnt-tag');
+  if (tagCnt) tagCnt.textContent = n;
 }
 
 function syncPagerUI() {
@@ -1099,7 +1301,8 @@ async function loadGallery() {
   const grid = document.getElementById('g-grid');
   if (grid) grid.classList.add('loading');
   try {
-    const r = await fetch(`./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${gPage}&limit=48`, { cache: 'no-store' });
+    const tq = (gTag > 0 && gFilter !== 'trash') ? `&tag=${gTag}` : '';
+    const r = await fetch(`./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${gPage}&limit=48${tq}`, { cache: 'no-store' });
     const d = await r.json();
     if (seq !== gLoadSeq) return;
     gTotal = d.total || 0;
@@ -1127,7 +1330,7 @@ function goPage(target) {
   }
   gPage = p;
   saveViewState();
-  selected.clear(); updateBatchBtns();
+  if (!selMode) { selected.clear(); updateBatchBtns(); }
   loadGallery();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1174,18 +1377,43 @@ function renderGallery() {
       <button class="qbtn ok" title="通过" onclick="event.stopPropagation();quickAction(${idx},'approve')"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></button>
     </div>`) : '';
 
-    return `<div class="tile ${isSel?'selected':''}" onclick="onTileClick(${idx})">
+    const isAnchor = rangeMode && rangeStart && rangeStart.rel_path === it.rel_path;
+    const sceneTag = (it.tags && it.tags.length)
+      ? `<span class="tile-tag scene" title="${esc(it.tags.map(t => t.name).join(' / '))}">${esc(it.tags[0].name)}${it.tags.length > 1 ? '+' + (it.tags.length - 1) : ''}</span>`
+      : '';
+    const anchorTag = isAnchor ? '<span class="tile-tag scene">起点</span>' : '';
+
+    return `<div class="tile ${isSel?'selected':''} ${isAnchor?'range-anchor':''}" onclick="onTileClick(${idx})">
       <img loading="lazy" src="./api/thumb?path=${enc}&size=s${it._v?'&v='+it._v:''}" alt="" />
-      <div class="tile-top">${chk}${vtag}</div>
-      <div class="tile-bot"><span>${it.ai_score != null ? `★${Number(it.ai_score).toFixed(1)}` : fmtBytes(it.size)}${it.ai_reason ? ' · ' + esc(it.ai_reason) : ''}</span></div>
+      <div class="tile-top">${anchorTag || chk}${vtag}</div>
+      <div class="tile-bot"><span>${it.ai_score != null ? `★${Number(it.ai_score).toFixed(1)}` : fmtBytes(it.size)}${it.ai_reason ? ' · ' + esc(it.ai_reason) : ''}</span>${sceneTag}</div>
       ${quick}
     </div>`;
   }).join('');
 }
 
-function onTileClick(idx) {
+async function onTileClick(idx) {
   const it = gItems[idx];
   if (!it) return;
+  if (rangeMode) {
+    if (!rangeStart) {
+      rangeStart = { rel_path: it.rel_path, mtime_ns: it.mtime_ns, name: it.name, page: gPage };
+      updateRangeBar();
+      renderGallery();
+      return;
+    }
+    const rng = {
+      dir: gDir,
+      filter: gFilter,
+      tag_id: gTag || null,
+      start_mtime_ns: rangeStart.mtime_ns,
+      start_path: rangeStart.rel_path,
+      end_mtime_ns: it.mtime_ns,
+      end_path: it.rel_path,
+    };
+    openRangeTagModal(rng, rangeStart.name, it.name);
+    return;
+  }
   if (selMode) {
     if (selected.has(it.rel_path)) selected.delete(it.rel_path);
     else selected.add(it.rel_path);
@@ -1194,6 +1422,227 @@ function onTileClick(idx) {
     return;
   }
   openLightbox(idx);
+}
+
+function showTagModalMsg(txt, isErr = false) {
+  const el = document.getElementById('tag-modal-msg');
+  if (!el) return;
+  el.textContent = txt || '';
+  el.style.color = isErr ? '#dc2626' : '#0f766e';
+  el.style.display = txt ? 'block' : 'none';
+}
+
+function openBatchTagModal() {
+  if (!selected.size) return;
+  tagModalCtx = { type: 'batch', paths: Array.from(selected) };
+  document.getElementById('tag-modal-sub').textContent = `已勾选 ${tagModalCtx.paths.length} 个文件（可加入或从已有标签剔除）`;
+  document.getElementById('tag-new-input').value = '';
+  showTagModalMsg('');
+  renderTagApplyList();
+  document.getElementById('tag-modal').classList.add('show');
+}
+
+async function openRangeTagModal(rng, startLabel, endLabel) {
+  tagModalCtx = { type: 'range', range: rng, count: null };
+  document.getElementById('tag-modal-sub').textContent = `跨页区间：${startLabel} ↔ ${endLabel}（统计中…）`;
+  document.getElementById('tag-new-input').value = '';
+  showTagModalMsg('');
+  renderTagApplyList();
+  document.getElementById('tag-modal').classList.add('show');
+  try {
+    const r = await fetch('./api/tags', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'count_range', range: rng }),
+    });
+    const d = await r.json();
+    if (d && d.ok && tagModalCtx && tagModalCtx.type === 'range') {
+      tagModalCtx.count = d.count;
+      document.getElementById('tag-modal-sub').textContent = `跨页区间：共 ${d.count} 个文件（${startLabel} ↔ ${endLabel}）`;
+    }
+  } catch (_) {}
+}
+
+function openSingleTagModal(it) {
+  if (!it) return;
+  tagModalCtx = { type: 'single', paths: [it.rel_path], item: it };
+  document.getElementById('tag-modal-sub').textContent = `单张文件：${it.name}`;
+  document.getElementById('tag-new-input').value = '';
+  showTagModalMsg('');
+  renderTagApplyList();
+  document.getElementById('tag-modal').classList.add('show');
+}
+
+function closeTagModal() {
+  document.getElementById('tag-modal').classList.remove('show');
+  tagModalCtx = null;
+}
+
+function renderTagApplyList() {
+  const box = document.getElementById('tag-apply-list');
+  if (!box) return;
+  if (!allTags.length) {
+    box.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:12px;padding:14px 0;">暂无标签，在上方输入名称即可新建并加入</div>';
+    return;
+  }
+  const singleIds = new Set((tagModalCtx?.type === 'single' && tagModalCtx.item?.tags) ? tagModalCtx.item.tags.map(t => t.id) : []);
+  box.innerHTML = allTags.map(t => {
+    const has = singleIds.has(t.id);
+    return `<div class="tag-item">
+      <div><span class="tag-item-name">${esc(t.name)}</span><span class="tag-item-cnt">(${t.count})</span></div>
+      <div class="tag-item-acts">
+        ${!has ? `<button type="button" class="tag-act-btn add" onclick="applyTagAction(${t.id},'add')">+ 加入</button>` : '<span style="font-size:11px;color:#0f766e;font-weight:700;padding:0 6px;">已打标</span>'}
+        <button type="button" class="tag-act-btn rm" onclick="applyTagAction(${t.id},'remove')">− 剔除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function applyNewTag() {
+  const inp = document.getElementById('tag-new-input');
+  const name = (inp?.value || '').trim();
+  if (!name || !tagModalCtx) return;
+  await _doApplyTag({ tag_name: name, mode: 'add' });
+  if (inp) inp.value = '';
+}
+
+async function applyTagAction(tid, mode) {
+  if (!tagModalCtx) return;
+  await _doApplyTag({ tag_id: tid, mode });
+}
+
+async function _doApplyTag(extra) {
+  if (!tagModalCtx) return;
+  const payload = Object.assign({ action: 'apply' }, extra);
+  if (tagModalCtx.type === 'range') payload.range = tagModalCtx.range;
+  else payload.paths = tagModalCtx.paths;
+  try {
+    const r = await fetch('./api/tags', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    if (!d || !d.ok) {
+      showTagModalMsg((d && d.error) || '操作失败', true);
+      return;
+    }
+    const verb = d.mode === 'add' ? '加入' : '剔除';
+    showTagModalMsg(`已从 ${d.total} 个文件中${verb}「${d.tag.name}」（变动 ${d.affected} 项）`);
+    if (tagModalCtx.type === 'single' && tagModalCtx.item) {
+      const it = tagModalCtx.item;
+      it.tags = it.tags || [];
+      if (d.mode === 'add' && !it.tags.some(x => x.id === d.tag.id)) it.tags.unshift(d.tag);
+      else if (d.mode === 'remove') it.tags = it.tags.filter(x => x.id !== d.tag.id);
+      const gi = gItems.find(x => x.rel_path === it.rel_path);
+      if (gi && gi !== it) gi.tags = it.tags.slice();
+      lbDirty = true;
+      updateLbCaption();
+      renderLbInfoPanel(it, null, false);
+      loadLbMeta(it, lbRenderToken);
+    }
+    if (tagModalCtx.type === 'range') {
+      rangeStart = null;
+      updateRangeBar();
+    }
+    await fetchTags();
+    if (tagModalCtx?.type !== 'single') loadGallery();
+  } catch (e) {
+    showTagModalMsg('请求异常: ' + (e.message || e), true);
+  }
+}
+
+async function removeTagFromLbItem(tid) {
+  if (lbIndex < 0) return;
+  const it = lbItems[lbIndex];
+  if (!it) return;
+  try {
+    const r = await fetch('./api/tags', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'apply', mode: 'remove', tag_id: tid, paths: [it.rel_path] }),
+    });
+    const d = await r.json();
+    if (!d || !d.ok) return;
+    it.tags = (it.tags || []).filter(t => t.id !== tid);
+    const gi = gItems.find(x => x.rel_path === it.rel_path);
+    if (gi && gi !== it) gi.tags = it.tags.slice();
+    lbDirty = true;
+    updateLbCaption();
+    loadLbMeta(it, lbRenderToken);
+    fetchTags();
+    showLbToast(`已移除标签「${d.tag.name}」`);
+  } catch (_) {}
+}
+
+function openTagMgrModal() {
+  document.getElementById('tag-mgr-new-input').value = '';
+  renderTagMgrList();
+  document.getElementById('tag-mgr-modal').classList.add('show');
+  fetchTags();
+}
+
+function closeTagMgrModal() {
+  document.getElementById('tag-mgr-modal').classList.remove('show');
+}
+
+function renderTagMgrList() {
+  const box = document.getElementById('tag-mgr-list');
+  if (!box) return;
+  if (!allTags.length) {
+    box.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:12px;padding:16px 0;">暂无标签</div>';
+    return;
+  }
+  box.innerHTML = allTags.map(t => `<div class="tag-item">
+    <div><span class="tag-item-name">${esc(t.name)}</span><span class="tag-item-cnt">(${t.count})</span></div>
+    <div class="tag-item-acts">
+      <button type="button" class="tag-act-btn" onclick="renameTagPrompt(${t.id})">重命名</button>
+      <button type="button" class="tag-act-btn rm" onclick="deleteTagConfirm(${t.id})">删除</button>
+    </div>
+  </div>`).join('');
+}
+
+async function createTagFromMgr() {
+  const inp = document.getElementById('tag-mgr-new-input');
+  const name = (inp?.value || '').trim();
+  if (!name) return;
+  const r = await fetch('./api/tags', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'create', name }),
+  });
+  const d = await r.json();
+  if (!d || !d.ok) { alert((d && d.error) || '创建失败'); return; }
+  if (inp) inp.value = '';
+  await fetchTags();
+}
+
+async function renameTagPrompt(tid) {
+  const cur = allTags.find(t => t.id === tid);
+  if (!cur) return;
+  const next = prompt('输入新的标签名称：', cur.name);
+  if (next === null) return;
+  const name = next.trim();
+  if (!name || name === cur.name) return;
+  const r = await fetch('./api/tags', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'rename', id: tid, name }),
+  });
+  const d = await r.json();
+  if (!d || !d.ok) { alert((d && d.error) || '重命名失败'); return; }
+  await fetchTags();
+  loadGallery();
+}
+
+async function deleteTagConfirm(tid) {
+  const cur = allTags.find(t => t.id === tid);
+  if (!cur) return;
+  if (!confirm(`确定删除标签「${cur.name}」吗？（不会删除任何照片文件）`)) return;
+  const r = await fetch('./api/tags', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'delete', id: tid }),
+  });
+  const d = await r.json();
+  if (!d || !d.ok) { alert((d && d.error) || '删除失败'); return; }
+  if (gTag === tid) { gTag = 0; saveViewState(); }
+  await fetchTags();
+  loadGallery();
 }
 
 async function quickAction(idx, action) {
@@ -1760,6 +2209,9 @@ function updateLbCaption() {
   if (it.favorite) {
     badges.push('<span class="lb-pill fav">♥ 喜爱</span>');
   }
+  if (it.tags && it.tags.length) {
+    it.tags.forEach(t => badges.push(`<span class="lb-pill scene">🏷 ${esc(t.name)}</span>`));
+  }
   if (lbFullscreen && it.media_type !== 'video' && !lbMotionPlaying) {
     if (lbOrigState === 'loading') badges.push('<span class="lb-pill orig">⏳ 原图加载中…</span>');
     else if (lbOrigState === 'loaded') badges.push('<span class="lb-pill orig">原图</span>');
@@ -1810,14 +2262,16 @@ async function fetchLbPage(dir) {
     const q = dir === 'next'
       ? `before_mtime_ns=${encodeURIComponent(anchor.mtime_ns)}&before_path=${encodeURIComponent(anchor.rel_path)}`
       : `after_mtime_ns=${encodeURIComponent(anchor.mtime_ns)}&after_path=${encodeURIComponent(anchor.rel_path)}`;
-    url = `./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&limit=48&${q}`;
+    const tq = (gTag > 0 && gFilter !== 'trash') ? `&tag=${gTag}` : '';
+    url = `./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&limit=48&${q}${tq}`;
   } else {
     if (targetPage < 1 || targetPage > (window.gTotalPages || 1)) {
       if (dir === 'next') lbHasMoreNext = false;
       else lbHasMorePrev = false;
       return;
     }
-    url = `./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${targetPage}&limit=48`;
+    const tq = (gTag > 0 && gFilter !== 'trash') ? `&tag=${gTag}` : '';
+    url = `./api/items?dir=${encodeURIComponent(gDir)}&filter=${encodeURIComponent(gFilter)}&page=${targetPage}&limit=48${tq}`;
   }
   if (dir === 'next') lbFetchingNext = true;
   else lbFetchingPrev = true;
@@ -2097,9 +2551,18 @@ function renderLbInfoPanel(it, meta, loading) {
     ? `<div class="lbi-grid">${stats.map(([k, v]) => `<div class="lbi-stat"><span class="lbi-stat-k">${esc(k)}</span><span class="lbi-stat-v" title="${esc(v)}">${esc(v)}</span></div>`).join('')}</div>`
     : '';
 
+  const isTrashItem = (gFilter === 'trash' || it.review_status === 'trashed');
+  const tagChipsHtml = !isTrashItem
+    ? `<div class="lbi-sec"><div class="lbi-sec-t">场景标签</div><div class="lbi-tags">` +
+      (it.tags || []).map(t => `<span class="lbi-tag-chip"><span>${esc(t.name)}</span><button type="button" class="lbi-tag-x" title="移除标签" onclick="removeTagFromLbItem(${t.id})">×</button></span>`).join('') +
+      `<button type="button" class="lbi-tag-add" onclick="openSingleTagModal(lbItems[lbIndex])">+ 添加标签</button>` +
+      `</div></div>`
+    : '';
+
   panel.innerHTML =
     `<div class="lbi-head"><div class="lbi-title">${esc(it.name)}</div><span class="lbi-ext">${esc(tagText)}</span></div>` +
     gridHtml +
+    tagChipsHtml +
     secHtml('设备与镜头', camRows) +
     secHtml(it.media_type === 'video' ? '视频参数' : '拍摄参数', detailRows) +
     secHtml('文件与同步', fileRows) +
@@ -3193,7 +3656,7 @@ async function triggerSync() {
 function refreshAll() {
   const ico = document.getElementById('ico-refresh');
   ico.classList.add('spin');
-  Promise.all([fetchStatus(), curTab === 'gallery' ? loadGallery() : Promise.resolve()])
+  Promise.all([fetchStatus(), fetchTags(), curTab === 'gallery' ? loadGallery() : Promise.resolve()])
     .finally(() => setTimeout(() => ico.classList.remove('spin'), 300));
 }
 
@@ -3214,6 +3677,7 @@ async function loadRandomBg() {
   } catch (_) {}
 }
 
+fetchTags();
 loadGallery();
 fetchStatus();
 loadRandomBg();

@@ -25,12 +25,56 @@ def _ensure_favorite_column(cfg: dict) -> None:
         cols = {r[1] for r in conn.execute('PRAGMA table_info(media_items)').fetchall()}
         if 'favorite' not in cols:
             conn.execute('ALTER TABLE media_items ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0')
-            conn.commit()
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tags (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS media_tags (
+                rel_path TEXT NOT NULL,
+                tag_id INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (rel_path, tag_id)
+            )
+            """
+        )
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_media_tags_tag ON media_tags(tag_id)')
+        conn.commit()
         _FAV_COL_READY = True
     except Exception:
         pass
     finally:
         conn.close()
+
+
+def _build_media_where(source_dir: str = 'ALL', filt: str = 'raw', tag_id: int | None = None) -> tuple[list[str], list]:
+    where: list[str] = []
+    params: list = []
+    if source_dir and source_dir != 'ALL':
+        where.append('source_dir = ?')
+        params.append(source_dir)
+    if filt == 'raw':
+        where.append("review_status = 'raw'")
+    elif filt == 'ai_keep':
+        where.append("review_status = 'raw' AND ai_verdict = 'keep'")
+    elif filt == 'ai_reject':
+        where.append("review_status = 'raw' AND ai_verdict = 'reject'")
+    elif filt == 'approved':
+        where.append("review_status = 'approved' AND sync_status = 'none'")
+    elif filt == 'synced':
+        where.append("sync_status IN ('pushed', 'cleaned')")
+    elif filt == 'favorite':
+        where.append("COALESCE(favorite, 0) = 1")
+    if tag_id is not None and tag_id > 0:
+        where.append('EXISTS (SELECT 1 FROM media_tags mt WHERE mt.rel_path = media_items.rel_path AND mt.tag_id = ?)')
+        params.append(int(tag_id))
+    return where, params
 
 
 def _read_live():
@@ -310,6 +354,7 @@ def list_items(
     before_path: str | None = None,
     after_mtime_ns: int | None = None,
     after_path: str | None = None,
+    tag_id: int | None = None,
 ):
     cfg = common.load_config()
     _ensure_favorite_column(cfg)
@@ -380,27 +425,11 @@ def list_items(
             })
         return {'total': total, 'page': page, 'limit': limit, 'items': items}
 
-    where = []
-    params = []
-    if source_dir and source_dir != 'ALL':
-        where.append('source_dir = ?')
-        params.append(source_dir)
-
-    if filt == 'raw':
-        where.append("review_status = 'raw'")
-    elif filt == 'ai_keep':
-        where.append("review_status = 'raw' AND ai_verdict = 'keep'")
-    elif filt == 'ai_reject':
-        where.append("review_status = 'raw' AND ai_verdict = 'reject'")
-    elif filt == 'approved':
-        where.append("review_status = 'approved' AND sync_status = 'none'")
-    elif filt == 'synced':
-        where.append("sync_status IN ('pushed', 'cleaned')")
-    elif filt == 'favorite':
-        where.append("COALESCE(favorite, 0) = 1")
+    where, params = _build_media_where(source_dir, filt, tag_id)
 
     where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
     conn = common.open_db(cfg['state_db'], readonly=True)
+    tags_by_path: dict[str, list[dict]] = {}
     try:
         total = conn.execute(f'SELECT COUNT(*) FROM media_items {where_sql}', params).fetchone()[0]
         if before_mtime_ns is not None:
@@ -461,6 +490,24 @@ def list_items(
                 """,
                 params + [limit, offset],
             ).fetchall()
+
+        if rows:
+            rpaths = [r[0] for r in rows]
+            ph = ','.join('?' for _ in rpaths)
+            try:
+                for rp, tid, tname in conn.execute(
+                    f"""
+                    SELECT mt.rel_path, t.id, t.name
+                    FROM media_tags mt
+                    JOIN tags t ON t.id = mt.tag_id
+                    WHERE mt.rel_path IN ({ph})
+                    ORDER BY t.id DESC
+                    """,
+                    rpaths,
+                ).fetchall():
+                    tags_by_path.setdefault(rp, []).append({'id': tid, 'name': tname})
+            except sqlite3.OperationalError:
+                pass
     finally:
         conn.close()
 
@@ -481,6 +528,7 @@ def list_items(
             'ai_reason': air,
             'sync_status': sstat,
             'favorite': bool(fav),
+            'tags': tags_by_path.get(rel, []),
         })
     return {'total': total, 'page': page, 'limit': limit, 'items': items}
 
@@ -1015,6 +1063,11 @@ def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str 
                 """,
                 (new_rel, new_st.st_size, new_st.st_mtime_ns, now_ts, rel_path),
             )
+            if new_rel != rel_path:
+                try:
+                    conn.execute('UPDATE OR IGNORE media_tags SET rel_path = ? WHERE rel_path = ?', (new_rel, rel_path))
+                except sqlite3.OperationalError:
+                    pass
             conn.commit()
             return {
                 'ok': True,
@@ -1643,5 +1696,178 @@ def get_random_bg() -> dict:
             'size': row[2],
             'mtime_ns': str(row[3]),
         }
+    finally:
+        conn.close()
+
+
+def list_tags() -> dict:
+    cfg = common.load_config()
+    _ensure_favorite_column(cfg)
+    conn = common.open_db(cfg['state_db'], readonly=True)
+    try:
+        rows = conn.execute(
+            """
+            SELECT t.id, t.name, COUNT(m.rel_path) AS cnt
+            FROM tags t
+            LEFT JOIN media_tags mt ON mt.tag_id = t.id
+            LEFT JOIN media_items m ON m.rel_path = mt.rel_path
+            GROUP BY t.id, t.name
+            ORDER BY t.created_at DESC, t.id DESC
+            """
+        ).fetchall()
+        return {
+            'ok': True,
+            'tags': [{'id': r[0], 'name': r[1], 'count': int(r[2] or 0)} for r in rows],
+        }
+    finally:
+        conn.close()
+
+
+def _resolve_range_paths(conn: sqlite3.Connection, rng: dict) -> list[str]:
+    sdir = str(rng.get('dir') or 'ALL')
+    filt = str(rng.get('filter') or 'all')
+    if filt == 'trash':
+        return []
+    raw_tid = rng.get('tag_id')
+    tid = int(raw_tid) if raw_tid and str(raw_tid).isdigit() else None
+    try:
+        m1 = int(rng.get('start_mtime_ns'))
+        m2 = int(rng.get('end_mtime_ns'))
+    except (TypeError, ValueError):
+        return []
+    p1 = str(rng.get('start_path') or '')
+    p2 = str(rng.get('end_path') or '')
+    a = (m1, p1)
+    b = (m2, p2)
+    lo, hi = (a, b) if a <= b else (b, a)
+
+    where, params = _build_media_where(sdir, filt, tid)
+    where.append('(mtime_ns > ? OR (mtime_ns = ? AND rel_path >= ?))')
+    params.extend([lo[0], lo[0], lo[1]])
+    where.append('(mtime_ns < ? OR (mtime_ns = ? AND rel_path <= ?))')
+    params.extend([hi[0], hi[0], hi[1]])
+    where_sql = 'WHERE ' + ' AND '.join(where)
+    rows = conn.execute(
+        f'SELECT rel_path FROM media_items {where_sql} ORDER BY mtime_ns DESC, rel_path DESC',
+        params,
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def manage_tags(body: dict) -> dict:
+    cfg = common.load_config()
+    _ensure_favorite_column(cfg)
+    action = str(body.get('action') or '').strip()
+    now_ts = int(time.time())
+    conn = common.open_db(cfg['state_db'])
+    try:
+        if action == 'create':
+            name = str(body.get('name') or '').strip()
+            if not name or len(name) > 64:
+                return {'ok': False, 'error': '标签名称需为 1~64 个字符'}
+            row = conn.execute('SELECT id, name FROM tags WHERE name = ?', (name,)).fetchone()
+            if row:
+                return {'ok': True, 'tag': {'id': row[0], 'name': row[1]}, 'existed': True}
+            cur = conn.execute('INSERT INTO tags(name, created_at) VALUES (?, ?)', (name, now_ts))
+            conn.commit()
+            return {'ok': True, 'tag': {'id': cur.lastrowid, 'name': name}, 'existed': False}
+
+        if action == 'rename':
+            try:
+                tid = int(body.get('id'))
+            except (TypeError, ValueError):
+                return {'ok': False, 'error': '无效的标签 ID'}
+            name = str(body.get('name') or '').strip()
+            if not name or len(name) > 64:
+                return {'ok': False, 'error': '标签名称需为 1~64 个字符'}
+            dup = conn.execute('SELECT id FROM tags WHERE name = ? AND id != ?', (name, tid)).fetchone()
+            if dup:
+                return {'ok': False, 'error': '已存在同名标签'}
+            cur = conn.execute('UPDATE tags SET name = ? WHERE id = ?', (name, tid))
+            conn.commit()
+            if cur.rowcount == 0:
+                return {'ok': False, 'error': '标签不存在'}
+            return {'ok': True, 'tag': {'id': tid, 'name': name}}
+
+        if action == 'delete':
+            try:
+                tid = int(body.get('id'))
+            except (TypeError, ValueError):
+                return {'ok': False, 'error': '无效的标签 ID'}
+            conn.execute('DELETE FROM media_tags WHERE tag_id = ?', (tid,))
+            cur = conn.execute('DELETE FROM tags WHERE id = ?', (tid,))
+            conn.commit()
+            return {'ok': True, 'deleted': cur.rowcount > 0}
+
+        if action == 'count_range':
+            rng = body.get('range') or {}
+            paths = _resolve_range_paths(conn, rng)
+            return {'ok': True, 'count': len(paths)}
+
+        if action == 'apply':
+            mode = str(body.get('mode') or 'add').strip()
+            if mode not in ('add', 'remove'):
+                return {'ok': False, 'error': 'invalid mode'}
+
+            tid = None
+            tname = ''
+            if body.get('tag_id'):
+                try:
+                    tid = int(body.get('tag_id'))
+                except (TypeError, ValueError):
+                    return {'ok': False, 'error': '无效的标签 ID'}
+                row = conn.execute('SELECT id, name FROM tags WHERE id = ?', (tid,)).fetchone()
+                if not row:
+                    return {'ok': False, 'error': '标签不存在'}
+                tid, tname = row[0], row[1]
+            else:
+                tname = str(body.get('tag_name') or '').strip()
+                if not tname or len(tname) > 64:
+                    return {'ok': False, 'error': '请输入 1~64 字的标签名'}
+                row = conn.execute('SELECT id, name FROM tags WHERE name = ?', (tname,)).fetchone()
+                if row:
+                    tid, tname = row[0], row[1]
+                elif mode == 'add':
+                    cur = conn.execute('INSERT INTO tags(name, created_at) VALUES (?, ?)', (tname, now_ts))
+                    tid = cur.lastrowid
+                else:
+                    return {'ok': False, 'error': '标签不存在'}
+
+            if body.get('range'):
+                target_paths = _resolve_range_paths(conn, body['range'])
+            else:
+                raw_paths = body.get('paths') or []
+                target_paths = [str(p) for p in raw_paths if p]
+
+            if not target_paths:
+                return {'ok': False, 'error': '未匹配到任何文件'}
+
+            affected = 0
+            if mode == 'add':
+                for rp in target_paths:
+                    cur = conn.execute(
+                        'INSERT OR IGNORE INTO media_tags(rel_path, tag_id, created_at) VALUES (?, ?, ?)',
+                        (rp, tid, now_ts),
+                    )
+                    affected += cur.rowcount
+            else:
+                for i in range(0, len(target_paths), 400):
+                    chunk = target_paths[i:i + 400]
+                    ph = ','.join('?' for _ in chunk)
+                    cur = conn.execute(
+                        f'DELETE FROM media_tags WHERE tag_id = ? AND rel_path IN ({ph})',
+                        [tid] + chunk,
+                    )
+                    affected += cur.rowcount
+            conn.commit()
+            return {
+                'ok': True,
+                'mode': mode,
+                'tag': {'id': tid, 'name': tname},
+                'total': len(target_paths),
+                'affected': affected,
+            }
+
+        return {'ok': False, 'error': 'invalid action'}
     finally:
         conn.close()
