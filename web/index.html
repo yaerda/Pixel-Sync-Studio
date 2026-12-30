@@ -195,7 +195,23 @@
   .chip.ai-keep.active { background: var(--purple); box-shadow: 0 2px 8px rgba(124,58,237,0.28); }
   .chip.ai-reject.active { background: var(--red); box-shadow: 0 2px 8px rgba(225,29,72,0.28); }
   .chip.fav.active { background: #e11d48; box-shadow: 0 2px 8px rgba(225,29,72,0.32); }
-  .chip.tag-chip.active { background: var(--tag-c, #0f766e); box-shadow: 0 2px 8px rgba(15,23,42,0.22); }
+  .chip.tag-chip.colored {
+    background: var(--tag-bg, rgba(15,118,110,0.14));
+    border-color: var(--tag-bd, rgba(15,118,110,0.34));
+    color: var(--tag-c, #0f766e);
+    border-radius: 999px;
+  }
+  .chip.tag-chip.colored:hover {
+    background: var(--tag-bg-h, rgba(15,118,110,0.22));
+    color: var(--tag-c, #0f766e);
+  }
+  .chip.tag-chip.active {
+    background: var(--tag-c, #0f766e);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(15,23,42,0.22);
+  }
+  .chip.tag-chip.colored.active { border-radius: 999px; }
   .tag-dot {
     width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; display: inline-block;
     background: var(--tag-c, #14b8a6);
@@ -1219,7 +1235,7 @@ function renderTagChips() {
   allTags.forEach(t => {
     const act = gTag === t.id ? 'active' : '';
     const c = getTagColor(t.id);
-    chips.push(`<button type="button" class="chip tag-chip ${act}" style="--tag-c:${c}" onclick="setTag(${t.id})" title="筛选标签：${esc(t.name)}"><span class="tag-dot"></span><span>${esc(t.name)}</span><span class="chip-cnt">${t.count}</span></button>`);
+    chips.push(`<button type="button" class="chip tag-chip colored ${act}" style="--tag-c:${c};--tag-bg:${c}22;--tag-bg-h:${c}36;--tag-bd:${c}59" onclick="setTag(${t.id})" title="筛选标签：${esc(t.name)}"><span class="tag-dot"></span><span>${esc(t.name)}</span><span class="chip-cnt">${t.count}</span></button>`);
   });
   box.innerHTML = chips.join('');
 }
