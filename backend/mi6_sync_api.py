@@ -862,14 +862,22 @@ def _unique_sibling(src: Path, tag: str, ext: str | None = None, start_index: in
         idx += 1
 
 
-def _copy_with_srt(src_file: Path, dst_file: Path) -> None:
+def _move_orig_to_trash(src_file: Path, dst_file: Path) -> bool:
+    """Move original file to trash via instant same-FS os.replace (fallback to copy2 on EXDEV).
+    Returns True if src_file was moved (removed from original path), False if copied.
+    """
     dst_file.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src_file, dst_file)
     for srt_ext in ('.SRT', '.srt'):
         src_srt = src_file.with_suffix(srt_ext)
         if src_srt.is_file():
             dst_srt = dst_file.with_suffix(srt_ext)
             shutil.copy2(src_srt, dst_srt)
+    try:
+        os.replace(src_file, dst_file)
+        return True
+    except OSError:
+        shutil.copy2(src_file, dst_file)
+        return False
 
 
 def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str = 'replace') -> dict:
@@ -966,7 +974,6 @@ def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str 
         if mode == 'replace':
             tfull = (trash_root / rel_path).resolve()
             tfull.relative_to(trash_root)
-            _copy_with_srt(full, tfull)
             import re as _re
             new_name = _re.sub(r'_MP(?=\.jpe?g$)', '', full.name, flags=_re.I)
             if out_ext != full.suffix.lower():
@@ -974,8 +981,17 @@ def crop_image(rel_path: str, x: float, y: float, w: float, h: float, mode: str 
             dst_full = full.with_name(new_name) if new_name != full.name else full
             if dst_full != full and dst_full.exists():
                 dst_full = full
-            os.replace(tmp_path, dst_full)
-            tmp_path = None
+            moved = _move_orig_to_trash(full, tfull)
+            try:
+                os.replace(tmp_path, dst_full)
+                tmp_path = None
+            except Exception:
+                if moved and tfull.is_file() and not full.exists():
+                    try:
+                        os.replace(tfull, full)
+                    except OSError:
+                        pass
+                raise
             if dst_full != full and full.exists():
                 full.unlink()
             new_st = dst_full.stat()
@@ -1142,9 +1158,17 @@ def trim_video(rel_path: str, start: float, end: float, mode: str = 'replace') -
         if mode == 'replace':
             tfull = (trash_root / rel_path).resolve()
             tfull.relative_to(trash_root)
-            _copy_with_srt(full, tfull)
-            os.replace(tmp_path, full)
-            tmp_path = None
+            moved = _move_orig_to_trash(full, tfull)
+            try:
+                os.replace(tmp_path, full)
+                tmp_path = None
+            except Exception:
+                if moved and tfull.is_file() and not full.exists():
+                    try:
+                        os.replace(tfull, full)
+                    except OSError:
+                        pass
+                raise
             new_st = full.stat()
             common.remove_thumbs_for(thumbs_dir, rel_path, sz, mt)
             conn.execute(
