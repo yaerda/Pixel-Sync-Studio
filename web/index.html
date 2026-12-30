@@ -694,7 +694,7 @@
 
   /* Modal (iOS Cleanup) */
   .modal-bg {
-    position: fixed; inset: 0; z-index: 998; background: rgba(0,0,0,0.65);
+    position: fixed; inset: 0; z-index: 1050; background: rgba(0,0,0,0.65);
     display: none; align-items: center; justify-content: center; padding: 16px;
   }
   .modal-bg.show { display: flex; }
@@ -1047,8 +1047,8 @@
 </div>
 
 <!-- Tag Apply Modal (Range / Batch / Single) -->
-<div class="modal" id="tag-modal" onclick="if(event.target===this)closeTagModal()">
-  <div class="modal-card tag-modal-card">
+<div class="modal-bg" id="tag-modal" onclick="if(event.target===this)closeTagModal()">
+  <div class="modal tag-modal-card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
       <strong style="font-size:15px;">🏷 场景标签</strong>
       <button type="button" class="icon-btn" style="height:28px;min-width:28px;" onclick="closeTagModal()">✕</button>
@@ -1065,8 +1065,8 @@
 </div>
 
 <!-- Tag Manager Modal (Create / Rename / Delete) -->
-<div class="modal" id="tag-mgr-modal" onclick="if(event.target===this)closeTagMgrModal()">
-  <div class="modal-card tag-modal-card">
+<div class="modal-bg" id="tag-mgr-modal" onclick="if(event.target===this)closeTagMgrModal()">
+  <div class="modal tag-modal-card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
       <strong style="font-size:15px;">⚙ 管理场景标签</strong>
       <button type="button" class="icon-btn" style="height:28px;min-width:28px;" onclick="closeTagMgrModal()">✕</button>
